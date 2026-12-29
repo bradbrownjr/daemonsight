@@ -104,7 +104,8 @@ def test_bad_tokens_are_rate_limited(hub_cfg, token):
 
 def test_sequence_numbers(hub_cfg, token):
     c = TestClient(create_app(hub_cfg))
-    assert post(c, body(seq=100), token).json() == {"last_seq": 100}
+    r = post(c, body(seq=100), token).json()
+    assert r["last_seq"] == 100 and set(r) == {"last_seq", "home"}
     r = post(c, body(seq=100), token)
     assert r.status_code == 409 and r.json() == {"last_seq": 100}
     assert post(c, body(seq=101), token).status_code == 200

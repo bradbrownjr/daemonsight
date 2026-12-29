@@ -35,7 +35,7 @@ HELP = {
 
 def blank_form(kind: str = "slack") -> dict:
     return {"name": "", "kind": kind, "severity": list(channels.DEFAULT_SEVERITIES), "mode": "immediate",
-            "send_resolved": False, "deadline_reminders": True, "skip_empty": True, "digest_freq": "daily",
+            "send_resolved": False, "deadline_reminders": True, "skip_empty": True, "host_use": False, "digest_freq": "daily",
             "digest_time": "08:00", "digest_weekday": 0, "digest_day": 1, "ntfy_server": "https://ntfy.sh", "ntfy_topic": "",
             "ntfy_auth": "none", "ntfy_user": "", "email_host": "", "email_security": "tls", "email_port": "",
             "email_user": "", "email_from": "", "email_to": ""}
@@ -45,7 +45,7 @@ def form_from_channel(ch: dict) -> dict:
     c = ch["config"]
     f = blank_form(ch["kind"])
     f.update(name=ch["name"], severity=ch["severities"], mode=ch["mode"], send_resolved=ch["send_resolved"],
-             deadline_reminders=ch["deadline_reminders"], skip_empty=ch["skip_empty"], digest_freq=ch["digest_freq"],
+             deadline_reminders=ch["deadline_reminders"], skip_empty=ch["skip_empty"], host_use=ch["host_use"], digest_freq=ch["digest_freq"],
              digest_time=ch["digest_time"], digest_weekday=ch["digest_weekday"], digest_day=ch["digest_day"])
     if ch["kind"] == "ntfy":
         f.update(ntfy_server=c.get("server", ""), ntfy_topic=c.get("topic", ""), ntfy_auth=c.get("auth", "none"),
@@ -63,7 +63,7 @@ def form_from_post(form, kind: str) -> dict:
         if k in form:
             f[k] = str(form.get(k))[:2000]
     f["severity"] = [s for s in form.getlist("severity") if s in channels.SEVERITIES]
-    for k in ("send_resolved", "deadline_reminders", "skip_empty"):
+    for k in ("send_resolved", "deadline_reminders", "skip_empty", "host_use"):
         f[k] = str(form.get(k, "")).strip().lower() in ("on", "1", "true", "yes")
     return f
 

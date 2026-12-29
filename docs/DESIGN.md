@@ -107,6 +107,12 @@ DaemonSight knows when it first appeared and when it cleared.
 | `route.upstream_failing` | An upstream's `fails` is above zero (Caddy only counts fails with passive health checks on) | Medium |
 | `jail.uncovered` | A public service (listener or Caddy host) has no jail reading its logs | High |
 | `jail.log_missing` | A jail's `logpath` does not exist | Medium |
+| `ban.home` | fail2ban or CrowdSec bans the owner's home address, alone or in a range | High |
+| `ban.home_unlisted` | The home address is on no jail `ignoreip` or CrowdSec allowlist, or only an older address of it is (hosts that report over the internet) | Medium |
+| `ban.unread` | CrowdSec could not be asked three times in a row | Low |
+| `home.lookup` | The hub could not look up a home name for an hour | Medium |
+| `home.dns_stale` | A home name has not matched the OPNsense firewall's public address for 30 minutes | Medium |
+| `home.cutoff_channel` | A channel meant for cut-off hosts is served from the home address | Medium |
 | `pkg.security_updates` | A pending update comes from a security archive | High; Medium if the package lists are over 3 days old |
 | `pkg.updates` | Updates are pending, none of them security | Low |
 | `pkg.reboot` | `/var/run/reboot-required` exists, or a newer kernel than the running one is installed | Medium |
@@ -231,6 +237,8 @@ the card for its step; with no `fix` it is listed as a decision.
 | `expose.docker_bypass` | None | none | Port, protocol and container name. |
 | `expose.forward_all` | None | none | Family, protocol, destination, port list and, with an upstream policy, the ports it lets in. |
 | `jail.uncovered` | None | none | Service name and port. |
+| `ban.home` | The unban command | none | The service, and the jail or the scenario and origin. |
+| `ban.home_unlisted` | CrowdSec: the allowlist commands. fail2ban: none, it is a file to edit | none | The jails without it, or the addresses on no allowlist. |
 | `caddy.admin_tcp` | None | none | The admin address. |
 | `sys.disk` | None | none | Mount point and severity. 86% to 88% is no change; crossing into High is. |
 | `sys.memory` | None | none | Constant. |
@@ -2428,6 +2436,30 @@ Not verified: a live hub fetching the real sites (the tests use fakes of both, m
 403 or 429 from GitHub; that the FreeBSD site stays at `www.freebsd.org/security/advisories/` (the `security.freebsd.org` address
 redirects there today); the PGP signature; the field's definition on FreeBSD's side (read from 25 advisories, the "how to read an
 advisory" page was not found).
+
+### The home address (built)
+
+`home.addresses` names the address the owner connects from. The code is `home.py` (hub), `homeban.py` and
+`collector/sources/crowdsec.py` (host) and `collector/cutoff.py` (the message a cut-off host sends).
+
+- **Who checks.** The host. The hub sends the current addresses in each upload reply (`home`), and the host keeps the last ones. A
+  CrowdSec ban of the home address drops the hub's replies as well, so the hub can't ask at the moment it matters. The host's events are
+  queued and uploaded later, so a ban that began and ended during a cut-off still reaches the hub's history. `home_ban`, `home_unban` and
+  `cutoff_sent` events are kept whatever `retention.events_days` says.
+- **Looking it up.** DNS over HTTPS, never the system resolver, which answers with a private address inside many home networks. Only
+  global addresses count. A failed lookup keeps the last good answer.
+- **CrowdSec, two readers.** `cscli decisions list` omits bans from the shared blocklist, and with `--all` it returns the whole list. The
+  firewall bouncer's nftables sets hold every enforced ban, one set per origin, and answer for one address. The sets are asked every
+  minute, `cscli` every five minutes and whenever the sets' answer changes.
+- **A range ban may not be enforced.** The nftables bouncer drops the prefix length and adds only the first address of a range
+  (`normalizedDecisions`), so a finding says what is banned and, separately, whether the firewall blocks the home address.
+- **Older hubs.** They refuse an upload with a source they don't know, so a host sends its `crowdsec` snapshot only after a reply with `home`.
+
+Read from source at CrowdSec v1.8.3 and cs-firewall-bouncer `main` on 2026-12-29. That an allowlist also ends a ban that exists comes from
+CrowdSec's own tests, from v1.7.0. The set reader was run against nft 1.0.6 in a private network namespace.
+
+Not verified: `cscli`'s JSON from a live install; bouncers other than the nftables one (with those, the finding says it can't tell); that
+`cscli decisions delete --ip` also ends a shared blocklist ban (the finding gives the allowlist commands too); a real cut-off.
 
 ### CrowdSec bans on an OPNsense firewall
 

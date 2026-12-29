@@ -41,7 +41,7 @@ import json
 import logging
 import time
 
-from .. import db, settings
+from .. import db, home, settings
 from ..config import Config
 from ..findings import Finding
 from . import container_watch, crowdsec, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
@@ -265,7 +265,8 @@ async def read_crowdsec(conn, cfg: Config, row, net: Net, now: float, results: d
         iface = iface if iface and iface.get("available") is not False else None
         from . import opnsense_rules
         rl = opnsense_rules.interface_roles({"interfaces": iface}, roles.load_overrides(conn, row["id"]))
-        entries, unresolved = crowdsec.protected(iface, rl, crowdsec_hosts(conn, row["id"]), store.never_list(row), row["id"])
+        entries, unresolved = crowdsec.protected(iface, rl, crowdsec_hosts(conn, row["id"]), store.never_list(row), row["id"],
+                                                  home.current(settings.effective(cfg, conn).home.addresses, home.load(conn))["addresses"])
         results[crowdsec.SNAPSHOT] = (True, None, await crowdsec.read(net, url, key, entries, unresolved, now))
     except RemoteError as exc:
         results[crowdsec.SNAPSHOT] = (False, crowdsec.error_text(exc, key), crowdsec.failed(old))

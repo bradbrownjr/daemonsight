@@ -8,10 +8,12 @@ import logging
 import signal
 import time
 
-from .. import db, findings
+from .. import db, findings, homeban
 from ..config import Config
+from . import cutoff
 from .sources import Source, SourceUnavailable
 from .sources.caddy import CaddySource
+from .sources.crowdsec import CrowdsecSource
 from .sources.docker import DockerSource
 from .sources.docker_images import DockerImagesSource
 from .sources.fail2ban import Fail2banSource
@@ -37,6 +39,7 @@ def build_sources(cfg: Config) -> list[Source]:
         Fail2banSource(c.interval_fail2ban, c.fail2ban_socket),
         FirewallSource(c.interval_firewall, c.nft),
         PackagesSource(c.interval_packages),
+        CrowdsecSource(c.interval_fail2ban, nft=c.nft),
     ]
     if cfg.upload.url:
         # The hub matches installed packages against CVE data; a host that
@@ -179,6 +182,8 @@ class Collector:
 
     async def step(self, source: Source) -> None:
         ts = time.time()
+        if isinstance(source, CrowdsecSource):
+            source.home = homeban.load(self.conn)
         ok, error, data = await collect_once(source, timeout=max(source.interval, 15))
         async with self._lock:
             prev = db.get_snapshot(self.conn, self.host, source.name)
@@ -204,13 +209,13 @@ class Collector:
         avg, n = db.metric_average(self.conn, self.host, "mem.percent", ts - t.memory_minutes * 60)
         expected = t.memory_minutes * 60 / max(self.cfg.collector.interval_system, 1)
         ctx = {"mem_avg": avg if n >= expected * 0.8 else None, "eph": self.eph}
-        current = findings.evaluate(snaps, self.cfg, ctx)
+        current = findings.evaluate(snaps, self.cfg, ctx) + homeban.rule(snaps, self.cfg, {"home": homeban.load(self.conn), "now": ts})
         for change, f in db.reconcile_findings(self.conn, self.host, ts, current):
             if change == "opened":
-                db.add_event(self.conn, self.host, ts, "finding_opened", f.title,
+                db.add_event(self.conn, self.host, ts, "home_ban" if f.rule == homeban.RULE else "finding_opened", f.title,
                              severity=f.severity, detail=f.detail, link=f.link)
             else:
-                db.add_event(self.conn, self.host, ts, "finding_resolved", f"Resolved: {f['title']}",
+                db.add_event(self.conn, self.host, ts, "home_unban" if f["rule"] == homeban.RULE else "finding_resolved", f"Resolved: {f['title']}",
                              link=f["link"])
 
     async def _loop(self, source: Source) -> None:
@@ -229,6 +234,15 @@ class Collector:
                 log.exception("collector step for %s failed", source.name)
             await asyncio.sleep(max(source.interval - (time.monotonic() - started), 1))
 
+    async def _cutoff(self) -> None:
+        """Tell the owner directly when this host can't reach the hub because of a ban (cutoff.py)."""
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await cutoff.check(self.conn, self.cfg)
+            except Exception:
+                log.exception("the cut-off check failed")
+
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         stop = asyncio.Event()
@@ -244,6 +258,7 @@ class Collector:
             longest = max((min(s.interval, 300) for s in self.sources), default=60)
             uploader = Uploader(self.cfg, self.conn, self._lock, self.eph, longest)
             tasks.append(asyncio.create_task(uploader.run(stop), name="upload"))
+            tasks.append(asyncio.create_task(self._cutoff(), name="cutoff"))
         await stop.wait()
         for t in tasks:
             t.cancel()

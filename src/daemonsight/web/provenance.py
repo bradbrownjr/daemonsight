@@ -26,6 +26,8 @@ SECTION_READ = {
     "docker": "Docker Engine API on the Docker socket, GET requests only",
     "caddy": "Caddy admin API: GET /config/ and GET /reverse_proxy/upstreams",
     "fail2ban": "fail2ban control socket: status, status <jail> and get <jail> commands",
+    "home": "The home address from the hub, compared with fail2ban's bans and ignoreip, with cscli decisions list and cscli allowlists list, "
+            "and with the CrowdSec bouncer's sets in nftables",
     "firewall": "iptables-save and ip6tables-save, and nft -j list ruleset for native nft tables",
     "packages": "apt-get -s dist-upgrade (a simulation), apt-mark showhold, dpkg-query, /var/run/reboot-required and, if installed, needrestart -b -r l",
     "opnsense": "The OPNsense REST API, read by the hub with GET requests only (a dedicated user's API key)",
@@ -188,7 +190,7 @@ PACKAGES_READ_DNF = ("dnf check-upgrade -C --json (and --security), rpm -q, dnf 
 
 SECTION_TITLE = {
     "system": "System health", "systemd": "systemd services", "ports": "Listening sockets",
-    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "firewall": "Firewall", "packages": "Packages",
+    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "home": "Home address", "firewall": "Firewall", "packages": "Packages",
     "findings": "Findings", "events": "Recent changes", "cve": "Vulnerabilities",
 }
 
@@ -257,6 +259,9 @@ def section(source: str, cfg: Config, extra: dict | None = None) -> dict:
     elif source == "fail2ban":
         entries = [file("Socket", cfg.collector.fail2ban_socket), cmd("Jails", "sudo fail2ban-client status"),
                    cmd("Jail configuration", "ls /etc/fail2ban/jail.local /etc/fail2ban/jail.d/")]
+    elif source == "home":
+        entries = [cmd("CrowdSec bans", "sudo cscli decisions list"), cmd("CrowdSec allowlists", "sudo cscli allowlists list"),
+                   cmd("The bouncer's sets", "sudo nft -t list sets"), cmd("fail2ban's list, per jail", "sudo fail2ban-client get sshd ignoreip")]
     elif source == "firewall":
         entries = [cmd("IPv4 rules", "sudo iptables-save"), cmd("IPv6 rules", "sudo ip6tables-save"),
                    cmd("nftables", "sudo nft list ruleset")]
@@ -512,7 +517,7 @@ PAGE_NAME = {"/": "Overview", "/exposure": "Exposure", "/routes": "Routes", "/se
 
 RULE_SOURCE = {"unraid": "unraid", "opnsense": "opnsense", "unifi": "unifi", "github": "github", "remote": "remote", "svc": "systemd", "ctr": "docker", "expose": "ports", "route": "caddy", "caddy": "caddy",
                "jail": "fail2ban", "firewall": "firewall", "pkg": "packages", "sys": "system", "os": "system", "collector": "events",
-               "cve": "cve", "outside": "outside"}
+               "cve": "cve", "outside": "outside", "ban": "home", "home": "home"}
 
 
 def os_release() -> dict:

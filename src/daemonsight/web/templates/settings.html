@@ -73,8 +73,8 @@
             {% set cur = (shown if shown is not none else it.value) %}
             {% for val, label in f.choices %}<option value="{{ val }}"{% if cur == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
-          {% elif f.kind == 'addresses' %}
-          <textarea class="form-control ds-set-input font-monospace{{ ' is-invalid' if err }}" id="{{ fid }}" name="{{ it.key }}" rows="4" spellcheck="false" placeholder="203.0.113.9&#10;198.51.100.4=vps"{% if err %} aria-describedby="{{ fid }}-err"{% endif %}>{{ shown if shown is not none else it.value|join('\n') }}</textarea>
+          {% elif f.kind in ('addresses', 'home') %}
+          <textarea class="form-control ds-set-input font-monospace{{ ' is-invalid' if err }}" id="{{ fid }}" name="{{ it.key }}" rows="4" spellcheck="false" placeholder="{{ 'home.example.com' if f.kind == 'home' else '203.0.113.9&#10;198.51.100.4=vps'|safe }}"{% if err %} aria-describedby="{{ fid }}-err"{% endif %}>{{ shown if shown is not none else it.value|join('\n') }}</textarea>
           {% else %}
           <div class="input-group ds-set-input">
             <input type="{{ 'number' if f.kind in ('int', 'float') else 'text' }}" class="form-control{{ ' is-invalid' if err }}" id="{{ fid }}" name="{{ it.key }}"
@@ -86,12 +86,13 @@
           {% endif %}
           {% if err %}<div class="invalid-feedback d-block" id="{{ fid }}-err">{{ err }}</div>{% endif %}
         {% else %}
-          <div id="{{ fid }}">{% if f.kind == 'choice' %}<strong>{{ it.text }}</strong>{% elif f.kind == 'addresses' %}{% if it.value %}<div class="font-monospace">{% for a in it.value %}{{ a }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% else %}none{% endif %}
+          <div id="{{ fid }}">{% if f.kind == 'choice' %}<strong>{{ it.text }}</strong>{% elif f.kind in ('addresses', 'home') %}{% if it.value %}<div class="font-monospace">{% for a in it.value %}{{ a }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% else %}none{% endif %}
             {% else %}<strong>{{ it.text }}</strong>{% if f.unit and it.value is not none %} {{ f.unit }}{% endif %}{% endif %}</div>
         {% endif %}
+        {% if it.key == 'home.addresses' and v.home %}{% include "partials/home_status.html" %}{% endif %}
         {% if it.key == 'outside.source' %}{% include "partials/shodan_key.html" %}{% endif %}
         <div class="form-hint mt-1">{{ f.help }}</div>
-        <div class="text-secondary small mt-1">Default: {{ it.default }}{% if f.unit and f.kind != 'addresses' and it.default != 'automatic' %} {{ f.unit }}{% endif %}{% if it.range %} · Allowed: {{ it.range }}{% endif %}{% if it.source != 'Default' and it.file != it.default %} · Config file: {{ it.file }}{% endif %}</div>
+        <div class="text-secondary small mt-1">Default: {{ it.default }}{% if f.unit and f.kind not in ('addresses', 'home') and it.default != 'automatic' %} {{ f.unit }}{% endif %}{% if it.range %} · Allowed: {{ it.range }}{% endif %}{% if it.source != 'Default' and it.file != it.default %} · Config file: {{ it.file }}{% endif %}</div>
         {% if it.set %}
         <div class="ds-set-meta small mt-1">
           <span class="text-secondary">Set here{% if it.meta %} by {{ it.meta.changed_by }}{% endif %}</span>

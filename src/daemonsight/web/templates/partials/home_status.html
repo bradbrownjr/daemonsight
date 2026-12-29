@@ -1,0 +1,11 @@
+{# What each home name answers now, and which channels a cut-off host may use. Under the field on Settings, Security checks. #}
+<div class="ds-subpanel mt-2" id="home-status">
+  {% for n in v.home.names %}
+  <div class="mb-1"><span class="font-monospace">{{ n.name }}</span>:
+    {% if n.addresses %}<strong class="font-monospace">{{ n.addresses|join(', ') }}</strong>{% else %}<span class="text-secondary">not looked up yet</span>{% endif %}
+    {% if n.error %}<div class="text-danger small">Last lookup failed: {{ n.error }}.{% if n.addresses %} Still using the answer from {{ n.ago }}.{% endif %}</div>{% elif n.ago %}<span class="text-secondary small">answered {{ n.ago }}</span>{% endif %}</div>
+  {% endfor %}
+  <div class="small text-secondary">When a host is cut off:
+    {% if v.home.channels %}it can warn you itself through {{ v.home.channels|join(', ') }}.
+    {% else %}it can't warn you itself. To allow it, <a href="/settings/notifications#notify-channels">open a notification channel</a> and turn on "Hosts may use it when cut off".{% endif %}</div>
+</div>
