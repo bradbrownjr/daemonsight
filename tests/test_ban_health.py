@@ -5,14 +5,17 @@ import json
 import time
 
 import pytest
+from fastapi.testclient import TestClient
 
 from daemonsight import banhealth, db, findings, homeban
 from daemonsight.collector.runner import collect_once
 from daemonsight.collector.sources import crowdsec as cs, service
 from daemonsight.collector.sources.fail2ban import Fail2banSource
 from daemonsight.config import Config
+from daemonsight.web.app import create_app
 
-from .test_home import OTHER, Box, alert, run, snap, told
+from .test_home import HOME, OTHER, Box, alert, run, snap, told
+from .test_hub import hub_cfg, token, uploader_for  # noqa: F401 (fixtures)
 from .test_web import client, login, seeded  # noqa: F401 (fixture)
 
 TABLES = [{"metainfo": {"version": "1.1.3"}}, {"table": {"family": "ip", "name": "crowdsec", "handle": 5}}]
@@ -299,3 +302,42 @@ def test_times_with_nine_decimals_are_read():
            "auth_type": "api-key", "os": "debian/12.15", "auto_created": False}
     (b, never) = cs.parse_bouncers(json.dumps([row, {**row, "last_pull": None}]))
     assert int(b["last_pull"]) == 1798569270 and cs.enforces(b, 1798569300) and never["last_pull"] is None
+
+
+@pytest.mark.parametrize("state", ["fine", "home banned", "stopped", "no bouncer", "api elsewhere", "unreadable", "not installed", "fail2ban down"])
+def test_the_hub_takes_what_the_collector_really_sends(host, seeded, hub_cfg, token, tmp_path, clock, state):  # noqa: F811
+    """With a home address set, from the readers' own output to the hub's page. A refused snapshot refuses the whole upload."""
+    source = cs.CrowdsecSource()
+    source.home = told(names={"home.example.com": [HOME]})
+    f2b = Fail2banSource(socket_path=str(tmp_path / "none.sock"))
+    host.decisions([alert(HOME)] if state == "home banned" else [alert(OTHER)])
+    host.unit("fail2ban", **({"active": "inactive", "sub": "dead"} if state == "fail2ban down" else {"load": "not-found", "active": "inactive"}))
+    if state == "stopped":
+        host.unit("crowdsec", active="inactive", sub="dead"), host.broken()
+    elif state == "no bouncer":
+        host.bouncers([])
+    elif state == "api elsewhere":
+        (host.dir / "remote").touch()
+    elif state == "unreadable":
+        host.broken()
+    elif state == "not installed":
+        (host.dir / "cscli").unlink()
+    run(collect_once(source, 15)), run(collect_once(f2b, 15)), clock(700)
+    seeded.upload.token_file = str(tmp_path / "hub.token")
+    (tmp_path / "hub.token").write_text(token + "\n")
+    conn = db.connect_writer(seeded.db_path)
+    homeban.save(conn, source.home)
+    for s in (source, f2b):
+        ok, err, data = run(collect_once(s, 15))
+        assert ok, err
+        db.put_snapshot(conn, "testhost", s.name, time.time(), True, None, data)
+    if state not in ("not installed", "fail2ban down"):
+        assert db.get_snapshot(conn, "testhost", "crowdsec").data["checked"] == [HOME]
+    hub_app = create_app(hub_cfg)
+    run(uploader_for(seeded, hub_app, conn).upload_once())
+    h = db.connect_writer(hub_cfg.db_path)
+    for name in ("crowdsec", "fail2ban"):
+        assert db.get_snapshot(h, "testhost", name).data == db.get_snapshot(conn, "testhost", name).data
+    page = login(TestClient(hub_app, follow_redirects=False)).get("/h/testhost/fail2ban")
+    assert page.status_code == 200 and "What bans here" in page.text
+    conn.close(), h.close()

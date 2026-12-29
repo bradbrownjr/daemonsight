@@ -53,6 +53,7 @@ SOURCE_SHAPE: dict[str, dict[str, type]] = {
     "packages": {"updates": list},
     "crowdsec": {"checked": list, "bans": list},
 }
+TEXT_LISTS = {("crowdsec", "checked")}      # the lists above that hold text (here the home addresses), not objects
 
 Severity = Literal["critical", "high", "medium", "low", "info"]
 Text = Annotated[str, Field(max_length=4000)]
@@ -361,8 +362,9 @@ class Upload(_Model):
             for key, kind in SOURCE_SHAPE[s.source].items():
                 if not isinstance(s.data.get(key), kind):
                     raise ValueError(f"{s.source}.{key} must be a {kind.__name__}")
-                if kind is list and not all(isinstance(x, dict) for x in s.data[key]):
-                    raise ValueError(f"{s.source}.{key} must hold objects")
+                holds, word = (str, "text") if (s.source, key) in TEXT_LISTS else (dict, "objects")
+                if kind is list and not all(isinstance(x, holds) for x in s.data[key]):
+                    raise ValueError(f"{s.source}.{key} must hold {word}")
         return snaps
 
 
