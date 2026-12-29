@@ -32,7 +32,7 @@ log = logging.getLogger("daemonsight.hub")
 # opnsense.* and unifi.* (what the hub reads from an Unraid server, an OPNsense
 # firewall or a UniFi controller), docker.* (an Unraid server's Docker reader), crowdsec.* (bans on a firewall's CrowdSec) and outside.*
 # (what Shodan's InternetDB says the internet sees).
-HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.")
+HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.")
 # The package list is not a snapshot source: see InventoryIn. Nor is the container images' package lists: see DockerImagesIn.
 INVENTORY = "inventory"
 DOCKER_IMAGES = "docker_images"
@@ -139,7 +139,7 @@ class FindingIn(_Model):
     @classmethod
     def _not_hub_rule(cls, v: str) -> str:
         if v.startswith(HUB_RULES):
-            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.* and outside.* findings belong to the hub")
+            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.*, github.* and outside.* findings belong to the hub")
         return v
 
 

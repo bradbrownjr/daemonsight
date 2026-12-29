@@ -20,7 +20,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from .. import db, hub
 from ..config import Config
 from . import views
-from ..remote import crowdsec, docker_storage, opnsense, poll, roles, store, unifi, unraid
+from ..remote import crowdsec, docker_storage, github, opnsense, poll, roles, store, unifi, unraid
 from ..remote.client import (Net, RemoteError, clean_fingerprint, fingerprint, fmt_fingerprint, normalize_url)
 
 log = logging.getLogger("daemonsight.remote")
@@ -113,6 +113,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 "crowdsec_on": bool(existing["crowdsec_url"]) if existing else False,
                 "crowdsec_url": (existing["crowdsec_url"] or "") if existing else "", "pending_crowdsec": "",
                 "crowdsec_never": "\n".join(store.never_list(existing)) if existing else "",
+                "repos": "\n".join(r["repo"] for r in store.repos(existing)) if existing else "",
                 "crowdsec_key_saved": bool(existing and store.read_crowdsec_key(cfg.data_dir, existing["id"]))}
 
     async def work(request: Request, form: dict, existing, action: str):
@@ -132,6 +133,16 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             return ctx, None
         two = kind in store.TWO_PART
         form["kind"] = kind
+        # --- GitHub: one fixed address with an ordinary certificate, read hourly, and a list of repositories instead
+        gh = kind == "github"
+        repos: list[str] = []
+        if gh:
+            form["url"], form["tls"], form["pin_confirm"], form["interval"] = github.BASE, "verify", "", github.INTERVAL
+            try:
+                repos = github.clean_repos(form["repos"])
+                form["repos"] = "\n".join(repos)
+            except ValueError as exc:
+                problems.append(f"Repositories: {exc}")
         # --- the Docker reader (Unraid only): an address and a token, a dependent option of the same form
         reader_url, reader_token, reader_new = None, None, False
         if kind == "unraid" and form["reader_on"]:
@@ -209,7 +220,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             elif conn.execute("SELECT 1 FROM hosts WHERE id = ?", (form["name"],)).fetchone():
                 problems.append(f"Name: {form['name']} already exists.")
         try:
-            url = normalize_url(form["url"], kind)
+            url = github.BASE if gh else normalize_url(form["url"], kind)
             form["url"] = url
         except ValueError as exc:
             problems.append(f"Address: {exc}")
@@ -229,7 +240,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 if two:
                     key, secret, key_new = store.clean_opnsense_key(typed), store.clean_secret(typed_secret), True
                 else:
-                    key, key_new = store.clean_key(typed), True
+                    key, key_new = github.clean_token(typed) if gh else store.clean_key(typed), True
             except ValueError as exc:
                 problems.append(str(exc) if not two else f"{exc} Enter the key and the secret from the downloaded file, both.")
         else:
@@ -244,16 +255,19 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                     key = store.read_key(cfg.data_dir, existing["id"])
             if key is None or (two and not secret):
                 key, secret = None, None
-                problems.append("API key and secret: enter both." if two else "API key: enter the key.")
+                problems.append("API key and secret: enter both." if two else "Token: enter the token." if gh else "API key: enter the key.")
         if key is not None and key_new:
             form["pending"] = pending.put(f"{key} {secret}" if two else key, form["pending"] or None)
+        # Each repository keeps the answer it has to "can the internet reach it"; a new one counts as reachable.
+        before = {r["repo"].casefold(): r["exposed"] for r in store.repos(existing)}
+        chosen = [{"repo": r, "exposed": before.get(r.casefold(), True)} for r in repos] if gh else None
         disabling = existing is not None and not form["enabled"]
         if problems or url is None or key is None:
             return ctx, None
         if disabling and action == "save" and not key_new:
             store.update(conn, cfg.data_dir, existing["id"], url=url, tls=existing["tls"], pin=existing["tls_pin"],
                          cert=existing["tls_cert"], interval=interval, enabled=False, key=key if key_new else None,
-                         secret=secret if key_new else None)
+                         secret=secret if key_new else None, repos=chosen)
             poll._set_unreachable(conn, store.get(conn, existing["id"]), time.time(), None)
             log.info("System %s disabled from %s", existing["id"], client(request))
             pending.drop(form["pending"])
@@ -273,12 +287,14 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                     form["pin_confirm"] = ""
                     return ctx, None
                 form["pin_confirm"] = fmt_fingerprint(fp)
-            if kind == "unifi":
+            if gh:
+                result = await github.probe(net, key, repos, time.time())
+            elif kind == "unifi":
                 result = await unifi.probe(net, url, key, tls, pem)
             else:
                 result = (await opnsense.probe(net, url, key, secret, tls, pem) if two else await unraid.probe(net, url, key, tls, pem))
         except RemoteError as exc:
-            if exc.kind == "tls" and tls == "verify":
+            if exc.kind == "tls" and tls == "verify" and not gh:
                 # Probably Unraid's self-signed certificate. Offer to pin it; nothing was sent beyond the handshake.
                 try:
                     pem = await net.certificate(url)
@@ -292,9 +308,9 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             log.info("Test of %s (%s) failed: %s [%s] %s", form["name"] or "new system", kind, exc.kind,
                      getattr(exc, "path", None) or "-", str(exc)[:200])
             problems.append(opnsense.error_text(exc, key, secret) if two else
-                            unifi.error_text(exc, key) if kind == "unifi" else unraid.error_text(exc, key))
+                            github.error_text(exc, key) if gh else unifi.error_text(exc, key) if kind == "unifi" else unraid.error_text(exc, key))
             return ctx, None
-        if kind == "unifi":
+        if kind == "unifi" or gh:
             ctx["result"] = {"ok": result.ok, "problem": result.problem, "roles": [], "key_name": "", "warnings": [],
                              "facts": list(result.facts) if result.ok else [], "sources": result.sources, "note": result.note}
         elif two:
@@ -312,7 +328,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 store.add(conn, cfg.data_dir, form["name"], kind, url, key, tls=tls, pin=fp, cert=pem,
                           interval=interval, secret=secret, reader_url=reader_url,
                           reader_token=reader_token if reader_url else None, crowdsec_url=cs_url,
-                          crowdsec_key=cs_key if cs_url else None, crowdsec_never=cs_never)
+                          crowdsec_key=cs_key if cs_url else None, crowdsec_never=cs_never, repos=chosen)
                 log.info("System %s (%s) added from %s", form["name"], kind, client(request))
                 db.add_event(conn, db.HUB_HOST, time.time(), "setting", f"System added: {form['name']}",
                              detail=f"by {request.session.get('user') or 'admin'}; read over its {kind} API")
@@ -324,7 +340,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                     (cs_url, cs_key if cs_new else None, cs_never)
                 store.update(conn, cfg.data_dir, existing["id"], url=url, tls=tls, pin=fp, cert=pem, interval=interval,
                              enabled=form["enabled"], key=key if key_new else None, secret=secret if key_new else None,
-                             reader=reader_arg, crowdsec=cs_arg)
+                             reader=reader_arg, crowdsec=cs_arg, repos=chosen)
                 if not form["enabled"]:
                     poll._set_unreachable(conn, store.get(conn, existing["id"]), time.time(), None)
                 log.info("System %s updated from %s", existing["id"], client(request))
@@ -339,7 +355,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
 
     def read_form(kind, name, url, key, tls, pin_confirm, trust, interval, pending_token, enabled, secret="",
                   reader_on="", reader_url="", reader_token="", pending_reader_token="", crowdsec_on="", crowdsec_url="",
-                  crowdsec_key="", crowdsec_never="", pending_crowdsec_key="") -> dict:
+                  crowdsec_key="", crowdsec_never="", pending_crowdsec_key="", repos="") -> dict:
         # "trust" is the button next to a fingerprint: it confirms exactly the fingerprint that was shown.
         return {"kind": kind[:20], "name": name.strip()[:80], "url": url.strip()[:300], "key": key[:300], "secret": secret[:300],
                 "tls": tls[:10], "pin_confirm": (trust or pin_confirm)[:120], "interval": interval[:8],
@@ -347,7 +363,8 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 "reader_url": reader_url.strip()[:300], "reader_token": reader_token[:300],
                 "pending_reader": pending_reader_token[:60], "crowdsec_on": crowdsec_on != "",
                 "crowdsec_url": crowdsec_url.strip()[:300], "crowdsec_key": crowdsec_key[:300],
-                "crowdsec_never": crowdsec_never[:4000], "pending_crowdsec": pending_crowdsec_key[:60]}
+                "crowdsec_never": crowdsec_never[:4000], "pending_crowdsec": pending_crowdsec_key[:60],
+                "repos": repos[:8000]}
 
     @app.get("/remotes/new")
     async def new_form(request: Request, kind: str = "unraid"):
@@ -365,7 +382,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                        reader_on: str = Form(""), reader_url: str = Form(""), reader_token: str = Form(""),
                        pending_reader_token: str = Form("", alias="pending_reader"), crowdsec_on: str = Form(""),
                        crowdsec_url: str = Form(""), crowdsec_key: str = Form(""), crowdsec_never: str = Form(""),
-                       pending_crowdsec_key: str = Form("", alias="pending_crowdsec")):
+                       pending_crowdsec_key: str = Form("", alias="pending_crowdsec"), repos: str = Form("")):
         try:
             post_guard(request)
         except HTTPException as exc:
@@ -374,7 +391,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             raise
         form = read_form(kind, name, url, key, tls, pin_confirm, trust, interval, pending_token, "on", secret,
                          reader_on, reader_url, reader_token, pending_reader_token, crowdsec_on, crowdsec_url,
-                         crowdsec_key, crowdsec_never, pending_crowdsec_key)
+                         crowdsec_key, crowdsec_never, pending_crowdsec_key, repos)
         ctx, redirect = await work(request, form, None, action)
         return redirect or page(request, ctx, 400 if ctx["problems"] else 200)
 
@@ -399,7 +416,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                         reader_url: str = Form(""), reader_token: str = Form(""),
                         pending_reader_token: str = Form("", alias="pending_reader"), crowdsec_on: str = Form(""),
                         crowdsec_url: str = Form(""), crowdsec_key: str = Form(""), crowdsec_never: str = Form(""),
-                        pending_crowdsec_key: str = Form("", alias="pending_crowdsec")):
+                        pending_crowdsec_key: str = Form("", alias="pending_crowdsec"), repos: str = Form("")):
         try:
             post_guard(request)
         except HTTPException as exc:
@@ -409,7 +426,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
         row = existing_or_404(remote_id)
         form = read_form(row["kind"], row["id"], url, key, tls, pin_confirm, trust, interval, pending_token, enabled, secret,
                          reader_on, reader_url, reader_token, pending_reader_token, crowdsec_on, crowdsec_url,
-                         crowdsec_key, crowdsec_never, pending_crowdsec_key)
+                         crowdsec_key, crowdsec_never, pending_crowdsec_key, repos)
         ctx, redirect = await work(request, form, row, action)
         return redirect or page(request, ctx, 400 if ctx["problems"] else 200)
 
@@ -449,6 +466,35 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
         flash(request, f"Removed {row['id']}: its API key file and its history are deleted.")
         return RedirectResponse("/", status_code=303)
 
+
+    @app.post("/h/{host}/repos")
+    async def set_repos(request: Request, host: str):
+        """Save which repositories the internet can reach (stored in the hub, never sent to GitHub) and rank their alerts again at once.
+        Fields are `exposed-<position>` with `yes` or `no`, beside `repo-<position>` with the name it was shown for."""
+        try:
+            post_guard(request)
+        except HTTPException as exc:
+            if exc.status_code == 403:
+                return PlainTextResponse(exc.detail, status_code=403)
+            raise
+        row = existing_or_404(host)
+        if row["kind"] != "github":
+            raise HTTPException(404)
+        form = await request.form()
+        said = {str(form.get(f"repo-{i}")): str(form.get(f"exposed-{i}")) for i in range(github.REPOS_MAX)}
+        before = store.repos(row)
+        after = [{"repo": r["repo"], "exposed": {"yes": True, "no": False}.get(said.get(r["repo"], ""), r["exposed"])} for r in before]
+        changes = [f"{r['repo']}: {'yes' if r['exposed'] else 'no'}" for r, b in zip(after, before) if r != b]
+        if changes:
+            store.set_repos(conn, host, after)
+            by = str(request.session.get("user") or "admin")
+            db.add_event(conn, host, time.time(), "setting", "Reachable from the internet changed", detail=f"by {by}: " + "; ".join(changes))
+            poll.reconcile(conn, host, "github", time.time(), cfg)
+            log.info("Repository exposure of %s changed by %s from %s", host, by, client(request))
+            flash(request, "Saved. The alerts are ranked again.")
+        else:
+            flash(request, "No changes.")
+        return RedirectResponse(f"/h/{host}/alerts#repos", status_code=303)
 
     @app.post("/h/{host}/roles")
     async def set_roles(request: Request, host: str):

@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 
-KINDS = {"unraid": "Unraid", "opnsense": "OPNsense", "unifi": "UniFi Network"}
+KINDS = {"unraid": "Unraid", "opnsense": "OPNsense", "unifi": "UniFi Network", "github": "GitHub"}
 TWO_PART = frozenset({"opnsense"})      # kinds whose credential is a key and a secret
 
 # The privileges the OPNsense user needs, by their names in the firewall's own `ACL.xml` files (opnsense/core
@@ -105,6 +105,26 @@ GUIDES = {
             ("Ubiquiti: Getting Started with the Official UniFi API", "https://help.ui.com/hc/en-us/articles/30076656117655"),
             ("Ubiquiti: Adding Admins in UniFi", "https://help.ui.com/hc/en-us/articles/28692158912279"),
             ("UniFi Network API reference", "https://developer.ui.com/network/v11.0.97/gettingstarted"),
+        ],
+    },
+    "github": {
+        "title": "Making a GitHub token",
+        "steps": [
+            "On GitHub, open your profile picture → Settings → Developer settings → Personal access tokens → Fine-grained tokens and select "
+            "Generate new token.",
+            "Name it daemonsight and choose an expiration date. When it expires, DaemonSight opens a High finding; it does not know the date "
+            "beforehand.",
+            "Resource owner: the account that owns the repositories. One token covers one owner.",
+            "Repository access: Only select repositories, then pick the ones you list here.",
+            "Permissions: under Repository permissions set Dependabot alerts to Read-only. Add nothing else.",
+            "Generate token and copy it. GitHub shows it once. Paste it here.",
+            "Each repository needs Dependabot alerts turned on: the repository → Settings → Advanced Security → Dependabot alerts.",
+        ],
+        "links": [
+            ("GitHub docs: creating a fine-grained token", "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
+             "creating-a-personal-access-token#creating-a-fine-grained-personal-access-token"),
+            ("GitHub docs: turning on Dependabot alerts", "https://docs.github.com/en/code-security/dependabot/dependabot-alerts/"
+             "configuring-dependabot-alerts"),
         ],
     },
 }
@@ -366,6 +386,25 @@ def host_kind(conn, host_id: str) -> str | None:
     return row["kind"] if row else None
 
 
+def repos(row) -> list[dict]:
+    """A GitHub system's repositories, [{"repo": "owner/name", "exposed": bool}] ([] for any other system)."""
+    try:
+        got = json.loads(row["repos"] or "[]") if row is not None and "repos" in row.keys() else []
+    except ValueError:
+        return []
+    return [{"repo": r["repo"], "exposed": r.get("exposed") is not False} for r in got if isinstance(r, dict) and isinstance(r.get("repo"), str)]
+
+
+def _repos_json(kind: str, chosen: list[dict] | None) -> str | None:
+    if (kind == "github") != bool(chosen):
+        raise ValueError("A GitHub system needs at least one repository." if kind == "github" else "Only a GitHub system has repositories.")
+    return json.dumps([{"repo": r["repo"], "exposed": bool(r["exposed"])} for r in chosen]) if chosen else None
+
+
+def set_repos(conn, remote_id: str, chosen: list[dict]) -> None:
+    conn.execute("UPDATE remotes SET repos=? WHERE id=?", (_repos_json("github", chosen), remote_id))
+
+
 def valid_interval(value) -> int:
     try:
         n = int(value)
@@ -380,7 +419,7 @@ def add(conn, data_dir, remote_id: str, kind: str, url: str, key: str, *, tls: s
         pin: str | None = None, cert: str | None = None, interval: int = DEFAULT_INTERVAL,
         now: float | None = None, secret: str | None = None, reader_url: str | None = None,
         reader_token: str | None = None, crowdsec_url: str | None = None, crowdsec_key: str | None = None,
-        crowdsec_never: list[str] | None = None) -> None:
+        crowdsec_never: list[str] | None = None, repos: list[dict] | None = None) -> None:
     """Create the system: a hosts row marked with its kind (no upload token
     exists for it and `hub update` skips it), the remotes row and the key file."""
     if kind not in KINDS:
@@ -400,6 +439,7 @@ def add(conn, data_dir, remote_id: str, kind: str, url: str, key: str, *, tls: s
     if bool(crowdsec_url) != bool(crowdsec_key) or (crowdsec_url and kind != "opnsense"):
         raise ValueError("CrowdSec needs an address and a bouncer key, and only an OPNsense system has it.")
     never = json.dumps(clean_never_list(crowdsec_never)) if crowdsec_url else None
+    repo_list = _repos_json(kind, repos)
     write_key(data_dir, remote_id, key, secret)
     if reader_token:
         write_reader_token(data_dir, remote_id, reader_token)
@@ -412,8 +452,8 @@ def add(conn, data_dir, remote_id: str, kind: str, url: str, key: str, *, tls: s
             conn.execute("INSERT INTO hosts (id, token_hash, created_at, kind) VALUES (?, ?, ?, ?)",
                          (remote_id, f"remote:{remote_id}", now, kind))
             conn.execute("INSERT INTO remotes (id, kind, url, enabled, tls, tls_pin, tls_cert, interval, created_at, reader_url, "
-                         "crowdsec_url, crowdsec_never) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (remote_id, kind, url, tls, pin, cert, interval, now, reader_url or None, crowdsec_url or None, never))
+                         "crowdsec_url, crowdsec_never, repos) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (remote_id, kind, url, tls, pin, cert, interval, now, reader_url or None, crowdsec_url or None, never, repo_list))
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -428,13 +468,16 @@ def add(conn, data_dir, remote_id: str, kind: str, url: str, key: str, *, tls: s
 def update(conn, data_dir, remote_id: str, *, url: str, tls: str, pin: str | None, cert: str | None,
            interval: int, enabled: bool, key: str | None = None, secret: str | None = None,
            reader: tuple[str | None, str | None] | None = None,
-           crowdsec: tuple[str | None, str | None, list[str]] | None = None) -> None:
+           crowdsec: tuple[str | None, str | None, list[str]] | None = None, repos: list[dict] | None = None) -> None:
     """`reader` is None to leave the Docker reader as it is, else (url, token): url None turns it off (and deletes the
     token file); a url with a token None keeps the saved token. `crowdsec` is the same for CrowdSec bans:
-    (url, key, never-ban list); url None turns it off and deletes the key file and the stored readings."""
+    (url, key, never-ban list); url None turns it off and deletes the key file and the stored readings. `repos` replaces a GitHub
+    system's repositories; None leaves them."""
     if tls not in ("verify", "pin") or (tls == "pin" and not (pin and cert)):
         raise ValueError("TLS mode needs a confirmed certificate.")
     interval = valid_interval(interval)
+    if repos is not None:
+        conn.execute("UPDATE remotes SET repos=? WHERE id=?", (_repos_json("github", repos), remote_id))
     if key:
         write_key(data_dir, remote_id, key, secret)
     if reader is not None:

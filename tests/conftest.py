@@ -34,3 +34,11 @@ def _no_priority_fetch(request, monkeypatch):
     async def nothing(self, now):
         return None
     monkeypatch.setattr(run.Chore, "_fetch_priority", nothing)
+
+
+@pytest.fixture(autouse=True)
+def _bundled_priority_table(monkeypatch):
+    """`priority.use` keeps the table it loaded for the whole process. Each test starts with none, so that a test that installs a
+    newer table (tests/test_priority_fetch.py) does not change what the next one rates with, whatever order they run in."""
+    from daemonsight.cve import priority
+    monkeypatch.setattr(priority, "_current", None)
