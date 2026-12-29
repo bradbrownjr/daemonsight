@@ -27,7 +27,7 @@
       {% if existing %}
       <input type="text" class="form-control" id="kind" value="{{ KINDS[existing.kind] }}" disabled>
       {% else %}
-      <div class="btn-group" role="group" aria-label="Kind of system" id="kind">
+      <div class="btn-group ds-kinds" role="group" aria-label="Kind of system" id="kind">
         <a class="btn{{ ' active' if kind == 'unraid' }}" href="/remotes/new?kind=unraid"{% if kind == 'unraid' %} aria-current="page"{% endif %}>Unraid · GraphQL API</a>
         <a class="btn{{ ' active' if kind == 'opnsense' }}" href="/remotes/new?kind=opnsense"{% if kind == 'opnsense' %} aria-current="page"{% endif %}>OPNsense · REST API</a>
         <a class="btn{{ ' active' if kind == 'unifi' }}" href="/remotes/new?kind=unifi"{% if kind == 'unifi' %} aria-current="page"{% endif %}>UniFi Network · REST API</a>

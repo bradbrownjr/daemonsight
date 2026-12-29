@@ -14,13 +14,14 @@ TOKEN = "github_pat_11AAAAAAA0abcdefghijklmnop_qrstuvwxyz0123456789"
 
 def alert(number: int, package: str = "vite", *, cve: str | None = "CVE-2026-140097", ghsa: str = "GHSA-p4f5-76q4-ffq7", severity: str = "critical",
           ecosystem: str = "npm", manifest: str = "package-lock.json", scope: str | None = "runtime", relationship: str = "direct",
-          fixed: str | None = "8.3.7", summary: str = "A flaw", classification: str = "general", state: str = "open", **extra) -> dict:
+          fixed: str | None = "8.3.7", summary: str = "A flaw", classification: str = "general", state: str = "open",
+          vrange: str = ">= 8.3.0, < 8.3.7", **extra) -> dict:
     pkg = {"ecosystem": ecosystem, "name": package}
     return {"number": number, "state": state, "html_url": f"https://github.com/x/y/security/dependabot/{number}", "created_at": "2026-12-16T18:00:00Z",
             "dependency": {"package": pkg, "manifest_path": manifest, "scope": scope, "relationship": relationship},
             "security_advisory": {"ghsa_id": ghsa, "cve_id": cve, "severity": severity, "summary": summary, "description": "long text",
                                   "classification": classification, "epss": None},
-            "security_vulnerability": {"package": pkg, "severity": severity, "vulnerable_version_range": ">= 8.3.0, < 8.3.7",
+            "security_vulnerability": {"package": pkg, "severity": severity, "vulnerable_version_range": vrange,
                                        "first_patched_version": {"identifier": fixed} if fixed else None}, **extra}
 
 

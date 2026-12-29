@@ -286,13 +286,37 @@ def test_one_finding_per_package_with_the_version_that_fixes_all(cfg, conn):
     assert "2 known flaws" in f["title"] and "8.10.0 fixes all of them" in f["detail"] and "docs/package-lock.json" in f["detail"]
 
 
+@pytest.mark.parametrize("newest_first", [False, True])
+def test_two_release_branches_of_one_advisory_keep_their_own_fix(cfg, conn, newest_first):
+    """An advisory has a fixed version per branch. The lower one alone would leave the other manifest open."""
+    pair = [alert(1, fixed="6.4.2", vrange=">= 6.0.0, < 6.4.2", scope="development"),
+            alert(2, fixed="8.3.7", vrange=">= 8.3.0, < 8.3.7", manifest="docs/package-lock.json")]
+    cve = "CVE-2026-140097"
+    (f,) = ranked(cfg, conn, pair[::-1] if newest_first else pair, kev=[cve], ssvc={cve: ("yes", "total")})
+    assert "Version 8.3.7 fixes it" in f["detail"] and "to 8.3.7 or later" in f["howto"]
+    assert "6.4.2 (for >= 6.0.0, < 6.4.2)" in f["detail"] and "8.3.7 (for >= 8.3.0, < 8.3.7)" in f["detail"]
+    assert "development-only" not in f["detail"] and f["deadline_days"] == 3
+
+
+def test_a_branch_without_a_fix_is_said():
+    text = github_rules.fixed_text({"fixes": [("< 2", "2.0.0"), (">= 3", "")]})
+    assert text == "fixed in 2.0.0 (for < 2); no fixed version yet for >= 3"
+
+
+def test_the_worst_unranked_alert_gives_the_title(cfg, conn):
+    (f,) = ranked(cfg, conn, [alert(1, cve=None, ghsa="GHSA-aaaa-aaaa-aaaa", severity="high"),
+                              alert(2, cve=None, ghsa="GHSA-bbbb-bbbb-bbbb", severity="critical")])
+    assert f["title"].endswith("GitHub rates it critical") and f["severity"] == "high"
+
+
 def test_versions_that_are_not_plain_numbers_are_not_compared():
-    v = lambda *x: github_rules.fixed_version([{"fixed": i} for i in x])  # noqa: E731
+    v = lambda *x: github_rules.fixed_version([{"fixes": [("", i)]} for i in x])  # noqa: E731
     assert v("1.2.0", "1.10") == "1.10" and v("2.0.0-rc.1") == "2.0.0-rc.1" and v("2.0.0-rc.1", "1.9.0") == "" and v("1.0.0", "") == ""
 
 
 def test_the_same_flaw_from_two_sources_is_one_entry():
-    base = {"ids": ["CVE-2026-1"], "id": "CVE-2026-1", "manifests": ["a"], "sources": ["dependabot"], "kev": False, "epss": None, "rating": None, "severity": "medium"}
+    base = {"ids": ["CVE-2026-1"], "id": "CVE-2026-1", "manifests": ["a"], "sources": ["dependabot"], "kev": False, "epss": None, "rating": None, "severity": "medium",
+            "github": "medium", "scope": "runtime", "relationship": "", "fixes": [("< 2", "2.0.0")]}
     items = [dict(base)]
     github_rules._add(items, {**base, "ids": ["CVE-2026-1", "GHSA-x"], "sources": ["osv"], "manifests": ["b"], "severity": "high"})
     assert len(items) == 1 and items[0]["severity"] == "high" and items[0]["sources"] == ["dependabot", "osv"] and items[0]["manifests"] == ["a", "b"]

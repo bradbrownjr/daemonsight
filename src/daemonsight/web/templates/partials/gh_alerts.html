@@ -1,0 +1,58 @@
+{# A live refresh renders this alone, from /partials/alerts: accepting from a panel must still come back to the page. #}
+{% set path = base ~ '/alerts' %}
+{% from "_macros.html" import src, status_cell with context %}
+<div id="live" hx-get="{{ base }}/partials/alerts" hx-trigger="every 30s" hx-swap="outerHTML">
+{% if v %}
+<section class="card mb-4" id="packages" aria-labelledby="packages-title" data-section{% if not v.groups %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="packages-title">Vulnerable packages</h2>{{ src("src-gh-packages", v.src.packages) }}
+    {% if v.groups %}<div class="card-actions text-secondary"><span class="ds-shown"></span>{{ v.groups|length }} total</div>{% endif %}
+  </div>
+  <div class="card-body">
+    <p class="text-secondary mb-0">Open Dependabot alerts, read hourly{% if v.cve_data != 'off' %}, ranked by {{ v.directive }}{% endif %}.</p>
+    {% if v.cve_data == 'off' %}<div class="mt-1">CVE matching is off, so the alerts follow GitHub's own ratings.</div>
+    {% elif v.cve_data == 'missing' and v.groups %}<div class="mt-1">The CVE data is not in yet, so CISA's ranking waits for it.</div>{% endif %}
+    {% if v.refused %}<div class="mt-1 text-red">{{ v.refused }} <a href="/remotes/{{ v.host.id }}/edit">Edit system</a></div>
+    {% elif v.failed %}<div class="mt-1 text-red">The last read failed: {{ v.failed }}</div>{% endif %}
+  </div>
+  {% if not v.groups %}
+  <div class="card-body">{{ v.empty }}</div>
+  {% else %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table ds-gh-table ds-gh-packages" data-table="gh-packages">
+      <thead><tr><th data-sort="text">Package</th><th data-sort="text">Repository</th><th data-sort="num">Alerts</th><th data-sort="num">Fix within</th><th data-sort="text">Fixed in</th><th data-sort="text">Status</th></tr></thead>
+      <tbody>
+        {% for g in v.groups %}
+        <tr id="{{ g.anchor }}" data-row>
+          <td class="ds-wide" data-label="Package" data-v="{{ g.package }}">
+            <strong>{{ g.package }}</strong>{{ src("src-gh-p-" ~ loop.index, g.src) }}
+            <div class="text-secondary small">{{ g.ecosystem }}{% if g.dev %} · development only{% endif %}</div>
+            <details class="ds-howto ds-hold mt-1">
+              <summary class="subheader ds-howto-sum">{{ g.advisories }}</summary>
+              <ul class="list-unstyled ds-gh-list mt-1 mb-1">
+                {% for i in g['items'] %}
+                <li>
+                  <a href="{{ i.url }}" class="font-monospace" target="_blank" rel="noopener noreferrer">{{ i.id }}</a>{% if i.also %} <span class="text-secondary small">{{ i.also|join(', ') }}</span>{% endif %}{% if i.kev %} <span class="badge bg-red text-red-fg">Exploited</span>{% endif %}{% if i.malware %} <span class="badge bg-red text-red-fg">Malware</span>{% endif %}
+                  <div>{{ i.summary }}</div>
+                  <div class="text-secondary small">{{ i.facts }}</div>
+                </li>
+                {% endfor %}
+              </ul>
+              {% if g.more %}<div class="text-secondary small">{{ g.more }} more: <a href="{{ g.repo_url }}" target="_blank" rel="noopener noreferrer">see them on GitHub</a></div>{% endif %}
+            </details>
+          </td>
+          <td data-label="Repository"><a href="{{ base }}/alerts#{{ g.repo_anchor }}" class="text-reset">{{ g.repo }}</a>{% if g.stale %}<div class="text-secondary small">last read {{ g.stale }}</div>{% endif %}</td>
+          <td data-label="Alerts" data-v="{{ g.count }}">{{ g.count }}{% if g.kev %} <span class="badge bg-red text-red-fg" title="On CISA's Known Exploited Vulnerabilities list">Exploited</span>{% endif %}{% if g.malware %} <span class="badge bg-red text-red-fg">Malware</span>{% endif %}</td>
+          <td data-label="Fix within" data-v="{{ g.fix.v }}">{% if g.fix.badge %}<span class="badge {{ g.fix.badge }}">{{ g.fix.text }}</span>{% else %}<span class="text-secondary">{{ g.fix.text }}</span>{% endif %}</td>
+          <td data-label="Fixed in">{{ g.fixed }}</td>
+          <td data-label="Status" data-v="{{ g.status.label if g.status else '' }}">{{ status_cell(g.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <div class="card-body text-secondary ds-nomatch">No packages match the filter.</div>
+</section>
+{% endif %}
+</div>

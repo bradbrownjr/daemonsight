@@ -86,7 +86,8 @@ def load(cfg, conn, system: str, data: dict | None, now: float) -> dict:
     `groups`: one per repository and package, most urgent first with exploited ones before all others: {"key", "repo", "short",
     "ecosystem", "package", "anchor", "items", "ready", "waiting", "severity", "worst", "kev", "days", "fixed", "manifests"}. An item is an
     alert with "ids", "sources", "exposed", "why", "kev", "epss", "pctile", "rating" (None when the table can't rank it), "severity" (None
-    while it waits for its CVE's data), "github" (GitHub's own severity) and "url". `repos`: one per configured repository: {"name", "exposed", "state", "error", "read_at",
+    while it waits for its CVE's data), "github" (GitHub's own severity), "fixes" (its different (range, fixed version) pairs: an advisory has one
+    per release branch, and two manifests can be on different branches) and "url". `repos`: one per configured repository: {"name", "exposed", "state", "error", "read_at",
     "alerts" (None: never read), "packages", "truncated", "skipped", "fails"}."""
     eff = settings.effective(cfg, conn)
     priority.use(eff.data_dir)
@@ -130,7 +131,7 @@ def _item(a: dict, repo: dict, state: str, known: dict, recorded: set, epss_auto
            "this repository is marked as reachable from the internet" if exposed else "this repository is marked as not reachable from the internet")
     c = known.get(a["cve"]) if a["cve"] else None
     it = {**a, "ids": [x for x in (a["cve"], a["ghsa"]) if x], "id": a["cve"] or a["ghsa"], "sources": [a.get("source") or "dependabot"],
-          "manifests": [a["manifest"]] if a["manifest"] else [], "exposed": exposed, "why": why, "kev": bool(c and c["kev"]),
+          "manifests": [a["manifest"]] if a["manifest"] else [], "fixes": [(a["range"], a["fixed"])], "exposed": exposed, "why": why, "kev": bool(c and c["kev"]),
           "epss": c["epss"] if c else None, "pctile": c["pctile"] if c else None, "rating": None, "cve_row": c, "github": a["severity"],
           "url": f"https://github.com/{repo['repo']}/security/dependabot/{a['number']}"}
     late = now - (a.get("seen") or 0) >= WAIT_SECONDS
@@ -148,11 +149,13 @@ def _item(a: dict, repo: dict, state: str, known: dict, recorded: set, epss_auto
 
 def _add(items: list[dict], new: dict) -> None:
     """Add an alert to its package. The same advisory again (another manifest, another source) is folded into one entry, which keeps the
-    more urgent of the two and every manifest and source."""
+    more urgent of the two and every manifest, source, version range and fixed version. It is development-only when both are."""
     for i, old in enumerate(items):
         if set(old["ids"]) & set(new["ids"]):
-            a, b = (new, old) if _urgency(new) < _urgency(old) else (old, new)
-            items[i] = {**a, "ids": list(dict.fromkeys(old["ids"] + new["ids"])), "sources": sorted({*old["sources"], *new["sources"]}),
+            a = min(old, new, key=lambda x: (*_urgency(x)[:-1], x["scope"] == "development"))
+            items[i] = {**a, "scope": next((x["scope"] for x in (a, old, new) if x["scope"] != "development"), "development"),
+                        "relationship": "direct" if "direct" in (old["relationship"], new["relationship"]) else a["relationship"],
+                        "fixes": list(dict.fromkeys(old["fixes"] + new["fixes"])), "ids": list(dict.fromkeys(old["ids"] + new["ids"])), "sources": sorted({*old["sources"], *new["sources"]}),
                         "manifests": sorted({*old["manifests"], *new["manifests"]})}
             return
     items.append(new)
@@ -160,7 +163,9 @@ def _add(items: list[dict], new: dict) -> None:
 
 def _urgency(it: dict) -> tuple:
     r = it["rating"]
-    return (SEV.index(it["severity"]) if it["severity"] else len(SEV), r.order if r else (10 ** 6, True, 99), not it["kev"], -(it["epss"] or 0), it["id"])
+    said = github.SEVERITIES.index(it["github"]) if r is None and it["github"] in github.SEVERITIES else len(github.SEVERITIES)
+    return (SEV.index(it["severity"]) if it["severity"] else len(SEV), r.order if r else (10 ** 6, True, 99), not it["kev"], said,
+            -(it["epss"] or 0), it["id"])
 
 
 def _group(g: dict) -> dict:
@@ -169,23 +174,38 @@ def _group(g: dict) -> dict:
     days = [i["rating"].days for i in ready if i["rating"] and i["rating"].days is not None]
     return {**g, "ready": ready, "waiting": len(g["items"]) - len(ready), "worst": ready[0] if ready else None,
             "severity": ready[0]["severity"] if ready else None, "kev": [i for i in ready if i["kev"]], "days": min(days) if days else None,
-            "fixed": fixed_version(ready or g["items"]), "manifests": sorted({m for i in g["items"] for m in i["manifests"]})}
+            "fixed": fixed_version(g["items"]), "manifests": sorted({m for i in g["items"] for m in i["manifests"]})}
 
 
 def fixed_version(items: list[dict]) -> str:
-    """The version that closes every alert: the highest of the first fixed versions. "" when an alert has no fix, or when a version isn't
-    plain numbers (the ecosystems order pre-releases differently, so those are not compared: the page lists each alert's own)."""
+    """The version that closes every alert, the ones still waiting for CVE data included: the highest of the first fixed versions. "" when an
+    alert has no fix, or when a version isn't plain numbers (the ecosystems order pre-releases differently, so those are not compared: the
+    page lists each alert's own)."""
     best: tuple | None = None
     name = ""
-    for i in items:
-        parts = i["fixed"].split(".")
-        if not i["fixed"] or not all(p.isascii() and p.isdigit() for p in parts):
-            return i["fixed"] if len(items) == 1 else ""
+    versions = list(dict.fromkeys(v for i in items for _range, v in i["fixes"]))
+    for v in versions:
+        parts = v.split(".")
+        if not v or not all(p.isascii() and p.isdigit() for p in parts):
+            return v if len(versions) == 1 else ""
         key = tuple(int(p) for p in parts)
         key += (0,) * (6 - len(key))
         if best is None or key > best:
-            best, name = key, i["fixed"]
+            best, name = key, v
     return name
+
+
+def fixed_text(i: dict) -> str:
+    """One advisory's fix in words. On more than one release branch each has its own: "fixed in 6.4.2 (for >= 6.0.0, < 6.4.2) or 8.3.7 (for ...)"."""
+    fixes = i["fixes"]
+    versions = list(dict.fromkeys(v for _range, v in fixes))
+    if versions == [""]:
+        return "no fixed version yet"
+    if len(versions) == 1:
+        return f"fixed in {versions[0]}"
+    known = " or ".join(f"{v} (for {r})" if r else v for r, v in fixes if v)
+    none = ", ".join(r or "one range" for r, v in fixes if not v)
+    return f"fixed in {known}" + (f"; no fixed version yet for {none}" if none else "")
 
 
 # --- findings -----------------------------------------------------------------------------------------------------------------------
@@ -221,7 +241,7 @@ def _describe(i: dict) -> str:
         bits += [f"EPSS {match.pct(i['epss'], i['pctile'])}" if i["epss"] is not None else match.pct(None), i["rating"].short.lower()]
     else:
         bits.append("no CVE id" if not i["cve"] else "not in the hub's CVE data")
-    bits.append(f"fixed in {i['fixed']}" if i["fixed"] else "no fixed version yet")
+    bits.append(fixed_text(i))
     return f"{i['id']} ({', '.join(bits)})"
 
 

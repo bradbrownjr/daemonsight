@@ -38,6 +38,7 @@ SECTION_READ = {
                "with what DaemonSight reads from inside the host",
     "unraid": "The hub's read-only GraphQL queries to the Unraid API, checked against DaemonSight's Unraid rules",
     "remote": "The hub's last attempt to read this system's API",
+    "github": "The open Dependabot alerts the hub reads from GitHub's API with GET requests only, checked against DaemonSight's rules",
     "findings": "DaemonSight's rules, applied to the latest reading from each source",
     "events": "DaemonSight compares each new reading with the one before it",
 }
@@ -495,9 +496,9 @@ def forward(f: dict) -> dict:
 PAGE_NAME = {"/": "Overview", "/exposure": "Exposure", "/routes": "Routes", "/services": "Services",
              "/fail2ban": "fail2ban", "/packages": "Packages", "/vulnerabilities": "Vulnerabilities",
              "/disks": "Array & disks", "/containers": "Containers", "/docker": "Docker storage", "/images": "Container images", "/vms": "VMs", "/notifications": "Notifications",
-             "/firewall": "Firewall", "/vpn": "VPN", "/network": "Gateways & interfaces", "/devices": "Devices", "/wifi": "Wi-Fi"}
+             "/firewall": "Firewall", "/alerts": "Alerts", "/vpn": "VPN", "/network": "Gateways & interfaces", "/devices": "Devices", "/wifi": "Wi-Fi"}
 
-RULE_SOURCE = {"unraid": "unraid", "opnsense": "opnsense", "unifi": "unifi", "remote": "remote", "svc": "systemd", "ctr": "docker", "expose": "ports", "route": "caddy", "caddy": "caddy",
+RULE_SOURCE = {"unraid": "unraid", "opnsense": "opnsense", "unifi": "unifi", "github": "github", "remote": "remote", "svc": "systemd", "ctr": "docker", "expose": "ports", "route": "caddy", "caddy": "caddy",
                "jail": "fail2ban", "firewall": "firewall", "pkg": "packages", "sys": "system", "os": "system", "collector": "events",
                "cve": "cve", "outside": "outside"}
 
@@ -929,3 +930,67 @@ def unifi_updates() -> dict:
                         plain("If a match existed", "A UniFi device is a network device, so it would count as exposed; its CVEs would get "
                                                     "their deadline from CISA BOD 26-04 like every other finding"),
                         *prioritisation()]}
+
+
+# --- GitHub (Dependabot alerts, read by the hub over REST, GET only) -----------------------------------------------
+
+def _github_request(repo: str) -> dict:
+    """The one request there is, with $TOKEN for the token."""
+    from ..remote import github
+    return text("Same request, $TOKEN",      # short: a long label leaves the command a sliver of the panel
+                f"curl -s -H \"Authorization: Bearer $TOKEN\" -H 'Accept: application/vnd.github+json' "
+                f"-H 'X-GitHub-Api-Version: {github.API_VERSION}' {q(github.BASE + github.path_for(repo))}")
+
+
+def github_section(part: str) -> dict:
+    """The panel of one card of the Alerts page: "packages" or "repos"."""
+    from ..remote import github
+    docs = url("GitHub's docs", github.DOCS_URL, "List Dependabot alerts for a repository")
+    every = plain("How often", "The hub reads it once an hour")
+    if part == "packages":
+        entries = [plain("No alerts is not no risk", "GitHub raises an alert only after it has reviewed the advisory, which can be days "
+                                                     "after a flaw is known to be exploited, so no alerts does not mean no risk"),
+                   plain("Closed is not deployed", "GitHub closes an alert when the repository is fixed, even if the running site has not "
+                                                   "been updated"),
+                   every, _github_request("OWNER/REPO"), docs, *prioritisation()]
+        return {"title": "Vulnerable packages", "read": "GitHub's REST API, GET only: each repository's open Dependabot alerts",
+                "entries": entries}
+    entries = [plain("Reachable from the internet", "Your answer for each repository, saved in the hub and never sent to GitHub. It is "
+                                                    "\"Publicly exposed\" in the ranking; a development-only package never counts as exposed"),
+               plain("The token", github.TOKEN_NOTE), every, _github_request("OWNER/REPO"), docs]
+    return {"title": "Repositories", "read": "GitHub's REST API, GET only: one request per repository (more for over 100 alerts)",
+            "entries": entries}
+
+
+def github_repo(repo: str) -> dict:
+    from ..remote import github
+    return {"title": repo, "read": "This repository's open Dependabot alerts, from GitHub's REST API (GET only)",
+            "entries": [url("On GitHub", f"https://github.com/{repo}/security/dependabot", "Dependabot alerts"), _github_request(repo),
+                        url("GitHub's docs", github.DOCS_URL, "List Dependabot alerts for a repository")]}
+
+
+def github_package(g: dict, repo_url: str, cve_data: str) -> dict:
+    """The panel of one package's row: what decides its deadline ("Publicly exposed" with its evidence and the other three
+    inputs) and the request behind it. `g` is one of github_rules.load's groups."""
+    from ..cve import priority
+    rated = next((i for i in g["ready"] if i["rating"] is not None), None)
+    malware = any(i["malware"] for i in g["ready"])
+    if rated is not None and not malware:
+        entries = [plain("Deadline", f"{rated['id']}: {priority.basis_text(rated['rating'])}")]
+        entries += [plain(*line.split(": ", 1)) for line in priority.inputs_text(rated["rating"], rated["why"])]
+    else:
+        first = g["worst"] or g["items"][0]
+        if malware:
+            why = "GitHub calls this package malware, so DaemonSight calls it Critical. CISA's table does not cover that"
+        elif not g["ready"]:
+            why = "Waiting for CVE data"
+        elif cve_data == "off":
+            why = "CVE matching is off, so GitHub's rating sets the severity"
+        elif not first["cve"]:
+            why = "The advisory has no CVE id, so GitHub's rating sets the severity"
+        else:
+            why = "The hub has no CVE data for it, so GitHub's rating sets the severity"
+        entries = [plain("Publicly exposed", f"{'yes' if first['exposed'] else 'no'}: {first['why']}"), plain("Not ranked by CISA's table", why)]
+    entries += [url("On GitHub", repo_url, "Dependabot alerts"), _github_request(g["repo"])]
+    return {"title": f"{g['package']} in {g['repo']}", "read": "GitHub's Dependabot alerts for this repository, ranked by the hub",
+            "entries": entries}

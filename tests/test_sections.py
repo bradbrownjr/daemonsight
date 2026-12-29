@@ -13,6 +13,7 @@ PAGE_KEYS = {"": {"overview", "exposure", "routes", "services", "images", "packa
              "unraid": {"overview", "disks", "containers", "docker", "images", "vms", "notifications", "report"},
              "opnsense": {"overview", "firewall", "vpn", "network", "report"},
              "unifi": {"overview", "devices", "wifi", "report"},
+             "github": {"overview", "alerts", "report"},
              "hub": {"hosts"}}
 
 

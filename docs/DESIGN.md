@@ -2602,7 +2602,8 @@ High or Critical there, because every KEV row of the table is 14 days or less. T
 | GitHub calls the package malware | Critical, with steps to remove it (DaemonSight's choice) |
 
 A new alert waits for its CVE's data, an hour at most, so that one message goes out with the final severity. After the hour it is reported
-with what is known. An exploited CVE doesn't wait for CISA's rating.
+with what is known. An exploited CVE doesn't wait for CISA's rating. While the CVE data is
+being rebuilt, open findings and their rows keep the deadline they had.
 
 | Rule | Severity | When | `basis` |
 |---|---|---|---|
@@ -2613,6 +2614,10 @@ with what is known. An exploited CVE doesn't wait for CISA's rating.
 **A failure is never "no alerts".** A repository that can't be read keeps its last alerts and findings, and the page shows the reason and the
 age. One never read says "Not read", not 0. A rate limit stops the read until the time GitHub gives. GitHub out of reach raises
 `remote.unreachable`, as for any system, after three hours.
+
+**Fixed versions.** An advisory has one per release branch, so two manifests of a repository can need different ones. An alert keeps every
+range and version pair. "Fixed in" is the highest of a package's first fixed versions, which closes all of its alerts; it is left out when one
+of them has no fix or isn't plain numbers. A lower version on an older branch may do for one manifest: the list under the package says which.
 
 **What it can't see.** "Only advisories reviewed by GitHub trigger alerts" [108]. GitHub reviewed the Vite advisory on 2026-12-16, five days
 after CISA listed the CVE, so Dependabot alone would have been five days late. A second source is planned; `source` on an alert and the
