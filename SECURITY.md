@@ -226,7 +226,8 @@ the password and secret it was made with.
 ## Remote sources
 
 The hub reads an Unraid server over its GraphQL API, an OPNsense firewall
-over its REST API and a UniFi Network controller over its Integration API. The hub makes these connections, which is the one exception to
+over its REST API, a UniFi Network controller over its Integration API and
+GitHub's Dependabot alerts over its REST API. The hub makes these connections, which is the one exception to
 "nothing connects to a host". A cloud provider's firewall is planned and will
 follow the same rules.
 
@@ -362,6 +363,15 @@ follow the same rules.
   network's detail, which carries the passphrase. The parsers copy named fields
   only, so a passphrase that did arrive would be dropped. Clients are counted
   and never named. The key is in a backup of the data folder like the others.
+
+- **GitHub token.** A fine-grained personal access token with one repository permission, Dependabot alerts, read. The form refuses a classic
+  token (`ghp_`), which can't be limited that far. GitHub has no call that reports what a token may do, so the hub can't check that it is
+  allowed no more. The hub's client can send two requests, the GET for a repository's open alerts and the GET for
+  the owner's repositories, of which it keeps only the names: it builds the path itself, refuses any
+  other before anything is sent, takes only the page cursor from GitHub's reply (never an address), follows no redirects and caps a page at
+  8 MiB. The token goes only in the `Authorization` header, to `api.github.com`, over a normally checked certificate. It is stored and
+  backed up like the other keys. The names of your repositories and their open alerts, private ones included, are in the hub's database,
+  its backups and the messages it sends to your alert channels.
 
 ## The Docker reader
 

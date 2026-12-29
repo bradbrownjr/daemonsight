@@ -448,11 +448,12 @@
       var pop = link && link.closest("[popover]");
       if (pop && pop.hidePopover) { try { pop.hidePopover(); } catch (err) { /* already closed */ } }
     });
-    // Hold the 30-second refresh while a panel or an accept form is open, or the swap would close it.
+    // Hold the 30-second refresh while a panel, an accept form or a list being read (details.ds-hold) is open, or the
+    // swap would close it.
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       var elt = e.detail && e.detail.elt;
       if (elt && /every/.test(elt.getAttribute("hx-trigger") || "") &&
-          (popoverOpen() || document.querySelector("details.ds-accept[open]"))) e.preventDefault();
+          (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]"))) e.preventDefault();
     });
     document.body.addEventListener("htmx:afterSettle", function () { applyAll(); });
     initMenu();

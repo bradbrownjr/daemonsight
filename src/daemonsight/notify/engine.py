@@ -48,6 +48,12 @@ HEAD_WORDS = {"deadline_passed": "past deadline", "deadline_soon": "due soon", "
               "resolved": "resolved"}
 
 
+# How the title of a CVE finding says that a CVE is on CISA's exploited list (cve/match.py and remote/github_rules.py; remote/docker_images.py
+# and remote/opnsense_cves.py), and the rules whose titles are read for it: other titles can hold text from the outside.
+KEV_MARKS = ("(CISA KEV)", " known exploited")
+KEV_RULES = ("cve.", "github.alert", "docker.image_cves", "opnsense.updates")
+
+
 def rank(sev: str) -> int:
     return SEV_RANK.get(sev, 99)
 
@@ -233,7 +239,17 @@ def footer(hub_url: str | None) -> str:
 def _item(r, hub_url: str | None, now: float, tz: tzinfo) -> render.Item:
     return render.Item(r["severity"], r["title"], r["host"], render.finding_url(hub_url, r["host"], r["link"]),
                        deadline_text(r["deadline_ts"], now, tz, r["kind"] == "deadline_passed") if r["kind"] != "resolved" else None,
-                       r["prev_severity"])
+                       r["prev_severity"], exploited(r["rule"], r["title"]))
+
+
+def exploited(rule: str, title: str) -> bool:
+    return rule.startswith(KEV_RULES) and any(m in title for m in KEV_MARKS)
+
+
+def _order(i: render.Item) -> tuple:
+    """Exploited flaws first whatever their severity, then worst severity first: a long message is cut at the end ("and N more"), and a
+    known-exploited flaw must not be in the part that is cut."""
+    return (not i.exploited, rank(i.severity))
 
 
 def _head(counts: dict[str, int]) -> str:
@@ -245,7 +261,7 @@ def build_alert_note(rows: list, ch: dict, hub_url: str | None, now: float, tz: 
     for kind, label in SECTIONS:
         items = [_item(r, hub_url, now, tz) for r in rows if r["kind"] == kind]
         if items:
-            items.sort(key=lambda i: rank(i.severity))
+            items.sort(key=_order)
             secs.append(render.Section(label, items))
             counts[kind] = len(items)
     return render.Note("alert", f"DaemonSight: {_head(counts)}", secs, footer(hub_url), hub_url,
@@ -274,8 +290,8 @@ def build_digest_note(conn, ch: dict, info: dict, hub_url: str | None, tz: tzinf
         dl = deadline_of(f)
         if dl is not None and dl < until:
             overdue.append(render.Item(f["severity"], f["title"], f["host"], render.finding_url(hub_url, f["host"], f["link"]),
-                                       deadline_text(dl, now, tz, True)))
-    overdue.sort(key=lambda i: (rank(i.severity), i.title))
+                                       deadline_text(dl, now, tz, True), exploited=exploited(f["rule"], f["title"])))
+    overdue.sort(key=lambda i: (*_order(i), i.title))
     secs, tally = [], {}
     if overdue:
         secs.append(render.Section("Overdue", overdue))
@@ -284,7 +300,7 @@ def build_digest_note(conn, ch: dict, info: dict, hub_url: str | None, tz: tzinf
             continue
         items = [_item(r, hub_url, now, tz) for r in rows if r["kind"] == kind]
         if items:
-            items.sort(key=lambda i: rank(i.severity))
+            items.sort(key=_order)
             secs.append(render.Section(label, items))
             tally[kind] = len(items)
     changes = bool(tally)

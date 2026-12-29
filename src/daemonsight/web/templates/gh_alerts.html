@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import src, status_badge with context %}
+{% block title %}Alerts · DaemonSight{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <div class="page-pretitle">{{ v.host.id }} · GitHub API: Dependabot alerts</div>
+  <h1 class="page-title">Alerts</h1>
+</div>
+{% include "partials/gh_alerts.html" %}
+{# Outside the live part, so a refresh doesn't undo a choice that isn't saved yet. #}
+<section class="card mb-4" id="repos" aria-labelledby="repos-title" data-section{% if not v.repos %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="repos-title">Repositories</h2>{{ src("src-gh-repos", v.src.repos) }}
+    <div class="card-actions text-secondary"><span class="ds-shown"></span>{{ v.repos|length }} total</div>
+  </div>
+  {% if can_accept and v.repos %}
+  {# The fields name this form instead of sitting in it: a row's panel has a form of its own (Accept), and forms can't nest. #}
+  <form method="post" action="{{ base }}/repos" id="gh-exposure" class="m-0"></form>
+  <div class="card-body">
+    <p class="text-secondary mb-0">Say which repositories the internet can reach. It is stored in the hub, never sent to GitHub.</p>
+    {% if v.expiry %}<div class="mt-1{% if v.expiry.alert %} text-red{% endif %}">Token expires: {{ v.expiry.value }}{% if v.expiry.alert %} · {{ v.expiry.alert }}{% elif v.expiry.note %} ({{ v.expiry.note }}){% endif %}</div>{% endif %}
+    {% if v.unlisted %}
+    <details class="ds-howto mt-1"><summary class="subheader ds-howto-sum">{{ v.unlisted|length }} not on the list</summary>
+      <div class="mt-1">{{ v.unlisted|join(', ') }}</div>
+      <div class="mt-1">{{ status_badge(v.unlisted_status) if v.unlisted_status }} <a href="/remotes/{{ v.host.id }}/edit">Edit system</a> to add them.</div>
+    </details>
+    {% endif %}
+    {% if v.owned_error %}<div class="mt-1 text-red">Could not check for new repositories: {{ v.owned_error }}{% if v.owned_age %} Last checked {{ v.owned_age }}.{% endif %}</div>{% endif %}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table ds-gh-table ds-gh-repos" data-table="gh-repos">
+      <thead><tr><th data-sort="text">Repository</th><th data-sort="num">Open alerts</th><th data-sort="num">Packages</th><th data-sort="text">State</th><th>Reachable from the internet</th></tr></thead>
+      <tbody>
+        {% for r in v.repos %}
+        <tr id="{{ r.anchor }}" data-row>
+          <td data-label="Repository"><a href="{{ r.url }}" class="fw-bold" target="_blank" rel="noopener noreferrer">{{ r.name }}</a>{{ src("src-gh-r-" ~ loop.index, r.src) }}</td>
+          <td data-label="Open alerts" data-v="{{ r.alerts if r.alerts is not none else '' }}">{% if r.alerts is none %}<span class="text-secondary">Not read</span>{% else %}{{ r.alerts }}{% endif %}{% if r.alerts_note %}<div class="text-secondary small">{{ r.alerts_note }}</div>{% endif %}</td>
+          <td data-label="Packages" data-v="{{ r.packages if r.packages is not none else '' }}">{{ r.packages if r.packages is not none else '—' }}</td>
+          <td data-label="State" data-v="{{ r.state }}"><span class="badge {{ r.badge }}">{{ r.state }}</span>{% if r.status %} {{ status_badge(r.status) }}{% endif %}
+            {% if r.reason %}<div class="small">{{ r.reason }}</div>{% endif %}<div class="text-secondary small">{{ r.age }}</div></td>
+          <td data-label="Reachable from the internet">
+            <input type="hidden" form="gh-exposure" name="repo-{{ loop.index0 }}" value="{{ r.name }}">
+            <select class="form-select form-select-sm w-auto" form="gh-exposure" name="exposed-{{ loop.index0 }}" aria-label="{{ r.name }}: reachable from the internet">
+              <option value="yes"{% if r.exposed %} selected{% endif %}>Yes</option>
+              <option value="no"{% if not r.exposed %} selected{% endif %}>No</option>
+            </select>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer"><button type="submit" form="gh-exposure" class="btn btn-primary">Save</button></div>
+  {% else %}
+  <div class="card-body text-secondary">No repositories are listed.</div>
+  {% endif %}
+  <div class="card-body text-secondary ds-nomatch">No repositories match the filter.</div>
+</section>
+{% endblock %}

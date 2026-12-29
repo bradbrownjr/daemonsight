@@ -199,7 +199,30 @@ def _unifi_host(cfg: Config, snaps: dict) -> dict:
     }
 
 
+def _github_host(cfg: Config, snaps: dict) -> dict:
+    """The header facts for a GitHub system. There is no server: what counts is when a repository was last read. A refused token
+    still writes the snapshot, so the snapshot's own time would say "read" when nothing was."""
+    snap = snaps.get("github_alerts")
+    d = snap.data if snap and snap.data else {}
+    read = max((e.get("read_at") or 0 for e in (d.get("repos") or {}).values()), default=0)
+    ago = fmt_ago(read) if read else "never"
+    fresh = bool(read) and not d.get("refused") and time.time() - read < cfg.collector.interval_system * 4
+    if d.get("refused"):
+        status = f"Token refused \u00b7 last read {ago}"
+    elif not read:
+        status = "No repository read" if d else "Not read yet"
+    else:
+        status = f"Read {ago}" if fresh else f"Not reachable \u00b7 last read {ago}"
+    return {
+        "id": cfg.host_id, "kind": cfg.kind, "kind_label": "GitHub", "os": "GitHub", "kernel": None, "virt": None,
+        "support": {"status": "supported", "label": "", "plain": True, "badge": "bg-secondary-lt"},
+        "uptime": None, "collected_ago": ago, "fresh": fresh, "status_text": status,
+    }
+
+
 def _host(cfg: Config, snaps: dict) -> dict:
+    if cfg.kind == "github":
+        return _github_host(cfg, snaps)
     if cfg.kind == "unifi":
         return _unifi_host(cfg, snaps)
     if cfg.kind == "unraid":
@@ -249,7 +272,7 @@ def finding_item(r: dict) -> dict:
     item = {"id": rules.anchor("finding", r["rule"], r["key"]), "rule": r["rule"], "key": r["key"],
             "severity": r["severity"], "title": r["title"], "detail": r["detail"], "link": r["link"],
             "fix": r["fix"], "howto": [ln.strip() for ln in (r.get("howto") or "").split("\n") if ln.strip()],
-            "step": rules.step_of(r["rule"], r["key"]) if r["fix"] else None,
+            "step": rules.step_of(r["rule"], r["key"]) if r["fix"] else None, "deadline_days": r.get("deadline_days"),
             "label": label, "badge": cls, "since": fmt_ago(r["first_seen"]),
             "src": prov.finding(r["rule"], r["link"]), "accepted": None, "changed_note": None,
             "status": status_info("unexpected")}
@@ -1243,6 +1266,7 @@ def _remote_row(conn, h, r, now: float, findings, findings_v) -> dict:
     """A Hosts page row for a system the hub reads over its API."""
     opn = r["kind"] == "opnsense"
     uni = r["kind"] == "unifi"
+    gh = r["kind"] == "github"
     snap = db.get_snapshot(conn, h["id"], "opnsense_firmware" if opn else "unifi_info" if uni else "unraid_system")
     data = snap.data if snap and snap.data and snap.data.get("available") is not False else {}
     if not r["enabled"]:
@@ -1256,8 +1280,8 @@ def _remote_row(conn, h, r, now: float, findings, findings_v) -> dict:
     host = urlsplit(r["url"]).netloc
     from ..remote import release
     ver = data.get("version")
-    latest = release.stored(conn) if not (opn or uni) else None
-    label = "OPNsense" if opn else "UniFi Network" if uni else "Unraid"
+    latest = release.stored(conn) if not (opn or uni or gh) else None
+    label = "OPNsense" if opn else "UniFi Network" if uni else "GitHub" if gh else "Unraid"
     return {
         "id": h["id"], "kind": r["kind"], "kind_label": f"{label} {ver} \u00b7 API" if ver else f"{label} \u00b7 API",
         "os_update": (data.get("new_version") or "") if opn and data.get("count") else (latest["version"] if release.newer(latest, ver) else ""),

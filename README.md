@@ -37,7 +37,7 @@ one list of what to fix, without a SIEM.
 - One place for findings across all your hosts, each with the command that fixes it.
 - What the internet can actually reach: listening ports, Caddy routes, port forwards and, if you turn it on, Shodan.
 - Every update finding gets a deadline from CISA BOD 26-04 (exposure, KEV, SSVC), not a CVSS score.
-- Read-only and least-privilege by design: a Viewer-only key for Unraid, GET-only calls to OPNsense and UniFi.
+- Read-only and least-privilege by design: a Viewer-only key for Unraid, GET-only calls to OPNsense, UniFi and GitHub.
 - No agent on Unraid, OPNsense or UniFi; the hub reads their APIs.
 - Accepted findings stay visible with a label, and come back if what you accepted changes.
 - Alerts and digests to Ntfy, Slack, Discord or email, with each finding's deadline and a link to it.
@@ -54,6 +54,7 @@ one list of what to fix, without a SIEM.
 | Unraid | GraphQL API, Viewer-only key |
 | OPNsense and CrowdSec | REST API, GET only, and the project's changelog, with the FreeBSD and GitHub advisories it names, for the CVEs a pending update fixes; CrowdSec Local API, read-only key |
 | UniFi Network | Integration API, GET only, with a View Only admin's key: devices, firmware updates, Wi-Fi security, clients as a count |
+| GitHub | REST API, GET only, with a fine-grained token: open Dependabot alerts of the repositories you list |
 | Seen from outside | Shodan InternetDB or API (off by default) |
 | Alerts and digests | Sent by the hub to Ntfy, Slack, Discord and email: findings that open, get worse, near or pass their deadline, or resolve |
 

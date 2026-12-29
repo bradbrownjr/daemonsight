@@ -111,6 +111,8 @@
       {% set sections = [('overview', '/', 'Overview'), ('firewall', '/firewall', 'Firewall'), ('vpn', '/vpn', 'VPN'), ('network', '/network', 'Gateways & interfaces'), ('report', '/report', 'Report')] %}
       {% elif host and host.kind == 'unifi' %}
       {% set sections = [('overview', '/', 'Overview'), ('devices', '/devices', 'Devices'), ('wifi', '/wifi', 'Wi-Fi'), ('report', '/report', 'Report')] %}
+      {% elif host and host.kind == 'github' %}
+      {% set sections = [('overview', '/', 'Overview'), ('alerts', '/alerts', 'Alerts'), ('report', '/report', 'Report')] %}
       {% else %}
       {% set sections = [('overview', '/', 'Overview'), ('exposure', '/exposure', 'Exposure'), ('routes', '/routes', 'Routes'), ('services', '/services', 'Services'), ('images', '/images', 'Container images'), ('packages', '/packages', 'Packages'), ('vulnerabilities', '/vulnerabilities', 'Vulnerabilities'), ('fail2ban', '/fail2ban', 'fail2ban'), ('report', '/report', 'Report')] %}
       {% endif %}

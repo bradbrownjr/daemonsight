@@ -18,7 +18,8 @@ from functools import partial
 
 from .. import db, hub, settings
 from ..config import Config
-from ..findings import Finding
+from ..findings import Finding, digest
+from ..remote import github, github_rules
 from . import advisories, alpine, exposure, feeds, match, opnsense, priority, priority_fetch, records, store, ubuntu
 
 log = logging.getLogger("daemonsight.cve")
@@ -55,6 +56,19 @@ def _image_inventories(conn) -> dict[str, dict]:
             if isinstance(d, dict):
                 stored[r["host"]] = d
     return docker_images.image_inventories(stored)
+
+
+def _github_cves(conn) -> dict[str, list[str]]:
+    """system id -> the CVE ids of its open Dependabot alerts, for every GitHub system that has been read."""
+    out = {}
+    for r in conn.execute("SELECT s.host, s.data FROM snapshots s JOIN remotes r ON r.id = s.host WHERE s.source = ? AND r.kind = 'github'",
+                          (github.SNAPSHOT,)):
+        try:
+            d = json.loads(r["data"]) if r["data"] else None
+        except ValueError:
+            d = None
+        out[r["host"]] = github_rules.cves_of(d if isinstance(d, dict) else None)
+    return out
 
 
 def _opnsense_plans(conn) -> tuple[dict[str, dict], dict[str, dict], set[str]]:
@@ -137,6 +151,7 @@ class Chore:
         self.cfg = settings.effective(self.base, self.state)
         if not self.cfg.cve.enabled:
             clear_findings(self.state, now)
+            self._github_findings(now)     # GitHub's own ratings take over (remote/github_rules.py)
             self.dirty = True          # recompute everything when it is turned on again
             return
         if self.cfg.cve.epss_automatable != self._epss_auto:
@@ -206,13 +221,39 @@ class Chore:
             h not in matched or matched[h]["inv_hash"] != opnsense.plan_hash(p) or matched[h]["gen"] != opn_gen)}
         if opn_todo:
             await asyncio.to_thread(self._match_opnsense, opn_todo, opn_gen)
+        # The CVEs of a GitHub system's open Dependabot alerts: nothing to match, only listed so that their data is kept.
+        hubs = _github_cves(self.state)
+        gh_todo = {h: c for h, c in hubs.items() if github_rules.pseudo_host(h) not in matched
+                   or matched[github_rules.pseudo_host(h)]["inv_hash"] != digest(c)}
+        if gh_todo:
+            await asyncio.to_thread(self._list_github, gh_todo)
         if changed:
             self.dirty = True
         # Hosts that are gone (revoked) leave rows behind; drop them.
-        await asyncio.to_thread(self._forget, set(every) | set(opn) | set(unseen))
+        await asyncio.to_thread(self._forget, set(every) | set(opn) | set(unseen) | {github_rules.pseudo_host(h) for h in hubs})
         await self._fetch_records(now)
         await self._findings(invs, now)
         await self._docker_findings(now)
+        self._github_findings(now)
+
+    def _list_github(self, todo: dict[str, list[str]]) -> None:
+        conn = self.factory()
+        try:
+            for system, cves in todo.items():
+                github_rules.match_host(conn, system, cves, f"{match.MATCH_VERSION}:github")
+        finally:
+            conn.close()
+
+    def _github_findings(self, now: float) -> None:
+        """`github.*` for each enabled GitHub system, each pass: the alerts are read hourly, but what ranks them (KEV, EPSS, CISA's rating,
+        the prioritisation table) changes on its own. The same findings again change nothing."""
+        from ..remote import poll
+        for r in self.state.execute("SELECT s.host FROM snapshots s JOIN remotes r ON r.id = s.host WHERE s.source = ? AND r.kind = 'github' "
+                                    "AND r.enabled = 1", (github.SNAPSHOT,)).fetchall():
+            try:
+                poll.reconcile(self.state, r["host"], "github", now, self.base)
+            except Exception:
+                log.exception("GitHub findings failed for %s", r["host"])
 
     async def _fetch_priority(self, now: float) -> None:
         """Once a day, ask the DaemonSight repository for a newer prioritisation table (priority_fetch.py). A table that was installed is

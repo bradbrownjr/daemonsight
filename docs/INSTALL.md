@@ -162,7 +162,7 @@ restarting:
 | Security checks, CVE checks | Enabled, check every N hours, the EPSS probability that stands in for CISA's Automatable rating |
 | General, Retention | Chart points (hours), Recent changes (days), cleared findings (days); 0 keeps for good |
 | General, Backups | Hours between scheduled backups (blank is automatic, 0 is off), how many to keep |
-| Systems, Remote systems | Whether the hub reads Unraid, OPNsense and UniFi systems at all, and how long a UniFi device is offline before it is a finding |
+| Systems, Remote systems | Whether the hub reads Unraid, OPNsense, UniFi and GitHub systems at all, and how long a UniFi device is offline before it is a finding |
 | Notifications | The hub address alert links point at, and the alert channels (Ntfy, Slack, Discord, email), added and edited on their own pages: see "Alerts and digests" |
 
 Each setting shows its default, the range it accepts and where its current
@@ -608,6 +608,7 @@ tracker. It needs outbound HTTPS, nothing inbound, to:
 | `www.freebsd.org` | The CVE ids of a FreeBSD security advisory the changelog names (one small file each, asked for once), only for a release a firewall needs | 6 KB each |
 | `raw.githubusercontent.com` | The prioritisation table the DaemonSight repository publishes (two small JSON files, once a week; Settings, Security checks tab, CVE checks, "Fetch prioritisation table updates from the DaemonSight repository") | 20 KB |
 | `api.github.com` | The CVE id and rating of an OPNsense security advisory the changelog names (one request each, asked for once; no token, 60 requests an hour allowed) | 20 KB each |
+| `api.github.com` | For a GitHub system: the open Dependabot alerts of each repository and the names of your repositories, hourly, with your token | up to about 1 MB per repository |
 
 It fetches each every 24 hours, asking only for what changed, keeps them in
 `/data/cve/` and loads them into `/data/cve.db` (about 60 MB on disk, not
@@ -1065,6 +1066,35 @@ the page then say which source it could not read, and the others still work.
 
 If the hub is an Unraid container and Test connection can't reach the console,
 see the network note under "Add an Unraid server".
+
+### Add GitHub repositories
+
+The hub reads the open Dependabot alerts of the repositories you list, once an hour, and ranks them like any other CVE.
+
+1. In each repository, open Settings, Advanced Security, and enable Dependabot alerts
+   (https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts).
+2. On GitHub, open your profile picture, Settings, Developer settings, Personal access tokens, Fine-grained tokens, and select
+   Generate new token
+   (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token).
+3. Name it `daemonsight`, choose an expiration date and the account that owns the repositories.
+4. Under Repository access choose All repositories. The token can still only read alerts and repository names, and a new repository needs no
+   change to it. With Only select repositories, the hub may never see a new private one.
+5. Under Repository permissions set Dependabot alerts to Read-only. Add nothing else. Generate the token and copy it; it is shown once.
+6. On the hub, press the + in the header ("Add a system"), choose GitHub, give it a name, list the repositories as `owner/name`, one per line,
+   and paste the token.
+7. Press Test connection. It lists each repository and whether it could be read. Then Save.
+8. On the system's Alerts page, set "Reachable from the internet" to No for a repository that never runs anywhere the internet can reach.
+   Yes is the default, and ranks its alerts higher.
+
+The hub opens a High finding 14 days before the token expires, and another if GitHub refuses it. The last alerts stay on the page. Edit the
+system to paste a new token.
+
+A Medium finding names the repositories the token can see that are not on the list. Add the ones that matter and accept the finding for the
+rest: it comes back when you create another. Alert channels send Critical and High unless you choose more, so tick Medium on a channel to get
+this one as a message.
+
+No alerts doesn't mean no risk: GitHub raises an alert only after it has reviewed the advisory, which can be days after a flaw is known to be
+exploited. It closes an alert when the repository is fixed, so deploy the fix too.
 
 ### Read CrowdSec bans from an OPNsense firewall
 

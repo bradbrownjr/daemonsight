@@ -531,7 +531,7 @@ def alert_note(findings, now=T0, sections=None):
     rows = []
     for f in findings:
         rows.append({"kind": "opened", "severity": f.severity, "title": f.title, "host": "web1", "link": f.link,
-                     "deadline_ts": now + 3 * DAY if f.deadline_days else None, "prev_severity": None})
+                     "deadline_ts": now + 3 * DAY if f.deadline_days else None, "prev_severity": None, "rule": f.rule})
     return engine.build_alert_note(rows, {"mode": "immediate"}, HUB, now, NY)
 
 
@@ -833,7 +833,7 @@ def test_an_older_database_gets_the_new_column_and_tables(tmp_path):
     cols = {r[1] for r in conn.execute("PRAGMA table_info(findings)")}
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "deadline_days" in cols and {"notify_channels", "notify_seen", "notify_events"} <= tables
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 12
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 13
     assert conn.execute("SELECT deadline_days FROM findings").fetchone()[0] is None
     conn.close()
 

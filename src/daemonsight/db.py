@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
@@ -166,7 +166,8 @@ CREATE TABLE IF NOT EXISTS remotes (
     fails      INTEGER NOT NULL DEFAULT 0,       -- polls in a row that failed
     reader_url TEXT,                             -- an Unraid server's Docker reader (its token is a file); NULL: none
     crowdsec_url   TEXT,                         -- an OPNsense firewall's CrowdSec Local API (its bouncer key is a file); NULL: none
-    crowdsec_never TEXT                          -- JSON list of addresses and networks that must never be banned
+    crowdsec_never TEXT,                         -- JSON list of addresses and networks that must never be banned
+    repos      TEXT                              -- a GitHub system's repositories: JSON [{"repo": "owner/name", "exposed": true}]
 );
 
 -- Hub: alert channels (see notify/). `config` is the non-secret part as JSON; the secret (a webhook URL, a token, an
@@ -320,6 +321,9 @@ def migrate(conn: sqlite3.Connection) -> None:
         for col in ("crowdsec_url", "crowdsec_never"):
             if col not in {r[1] for r in conn.execute("PRAGMA table_info(remotes)")}:
                 conn.execute(f"ALTER TABLE remotes ADD COLUMN {col} TEXT")
+        # Version 12 remotes have no repos (GitHub, schema 13).
+        if "repos" not in {r[1] for r in conn.execute("PRAGMA table_info(remotes)")}:
+            conn.execute("ALTER TABLE remotes ADD COLUMN repos TEXT")
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

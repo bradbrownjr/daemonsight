@@ -7,8 +7,8 @@ Starts the web app in this process as a hub (uvicorn on 127.0.0.1, a free port) 
 directory, fills it with made-up hosts, and photographs it with Playwright's Chromium in the dark theme.
 Needs `pip install -e .[screenshots]` and `playwright install chromium`.
 
-Development only. It borrows the fakes and sample data from tests/ (fake Unraid, OPNsense, Docker reader and
-CrowdSec, the CVE feed samples) instead of copying them, so the screenshots and the tests describe the same
+Development only. It borrows the fakes and sample data from tests/ (fake Unraid, OPNsense, Docker reader,
+CrowdSec and GitHub, the CVE feed samples) instead of copying them, so the screenshots and the tests describe the same
 servers. Nothing here ships in the package. Everything shown is invented: example.com and the documentation
 address ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
 
@@ -261,13 +261,50 @@ def seed_collectors(conn):
              metrics=[(ts, {"cpu.percent": v}) for ts, v in series(10, [0, 3, -2, 5])])
 
 
+def github_alerts():
+    """A fake GitHub with three invented repositories: one has Dependabot alerts off. The packages and the CVE ids (year 2099) are
+    invented too, so the pictures claim no flaw in anything real."""
+    from tests.fake_github import FakeGitHub, alert
+
+    def one(number, package, n, severity="high", **kw):
+        return alert(number, package, cve=f"CVE-2099-{n:04d}" if n else None, ghsa=f"GHSA-xxxx-xxxx-{number:04d}", severity=severity, **kw)
+    return FakeGitHub({
+        "example-org/website": [
+            one(1, "example-bundler", 1, "critical", summary="The development server reads files outside the project", fixed="8.3.7"),
+            one(2, "example-markdown", 2, "medium", summary="A crafted link runs script in the page", fixed="4.2.1", relationship="transitive"),
+            one(3, "example-markdown", 3, "medium", summary="A very long table makes parsing stall", fixed="4.3.0", relationship="transitive"),
+            one(4, "example-test-runner", 4, "low", summary="The report page can be read by another site", scope="development", fixed="2.1.9")],
+        "example-org/booking-api": [
+            one(1, "sample-http-client", 5, ecosystem="pip", manifest="requirements.txt", summary="A redirect carries the login header along",
+                fixed="2.32.4"),
+            one(2, "sample-yaml", 0, ecosystem="pip", manifest="requirements.txt", summary="Loading a file can run code in it", fixed=None)],
+        "example-org/docs-site": "disabled"})
+
+
+def rank_github(conn, cfg):
+    """What the CVE chore keeps for the alerts: the CVEs listed, one in CISA's KEV list, each with CISA's rating and an EPSS score."""
+    from daemonsight import db
+    from daemonsight.cve import store as cvestore
+    from daemonsight.remote import github, github_rules, poll
+    cdb = cvestore.connect(cfg.cve_db_path)
+    github_rules.match_host(cdb, "github", github_rules.cves_of(db.get_snapshot(conn, "github", github.SNAPSHOT).data), "g")
+    cdb.execute("INSERT INTO kev (cve) VALUES ('CVE-2099-0001')")
+    for n, auto, impact, epss in ((1, "yes", "total", 0.62), (2, "no", "partial", 0.004), (3, "no", "partial", 0.001),
+                                  (4, "no", "partial", 0.0005), (5, "yes", "partial", 0.09)):
+        cdb.execute("INSERT OR REPLACE INTO cve_record (cve, status, automatable, impact) VALUES (?, 'ok', ?, ?)", (f"CVE-2099-{n:04d}", auto, impact))
+        cdb.execute("INSERT OR REPLACE INTO epss VALUES (?, ?, ?)", (f"CVE-2099-{n:04d}", epss, min(0.99, epss + 0.35)))
+    cdb.close()
+    poll.reconcile(conn, "github", "github", NOW, cfg)
+
+
 def seed_remotes(conn, cfg, workdir):
-    """The Unraid server (containers, Docker reader, images, CVE rows) and the OPNsense firewall with CrowdSec."""
+    """The Unraid server (containers, Docker reader, images, CVE rows), the OPNsense firewall with CrowdSec and a GitHub system."""
     import httpx
     from daemonsight.cve import feeds, match, store as cvestore
-    from daemonsight.remote import docker_images as di, poll, store
+    from daemonsight.remote import docker_images as di, github, poll, store
     from tests.fake_crowdsec import FakeLapi, KEY as CSKEY, decision
     from tests.fake_docker import FakeReader, IDS, hid, standard_summary
+    from tests.fake_github import TOKEN as GHTOKEN
     from tests.fake_opnsense import FakeOpnsense, KEY as OKEY, SECRET as OSECRET
     from tests.fake_unraid import FakeUnraid, KEY as UKEY
     from tests.test_cve import epss_gz, kev_gz, tracker_gz
@@ -307,7 +344,7 @@ def seed_remotes(conn, cfg, workdir):
     from daemonsight.cve import run as cve_run
     asyncio.run(cve_run.Chore(cfg, conn, None)._docker_findings(NOW - 10))     # web-01's image findings, as the CVE chore raises them
 
-    unraid, firewall, lapi = FakeUnraid(), FakeOpnsense(), FakeLapi()
+    unraid, firewall, lapi, hubbed = FakeUnraid(), FakeOpnsense(), FakeLapi(), github_alerts()
     lapi.decisions = [decision("192.0.2.10", id_=1),
                       decision("203.0.113.40", scenario="crowdsecurity/ssh-bf", id_=2),
                       decision("203.0.113.41", scenario="crowdsecurity/ssh-bf", id_=3),
@@ -317,6 +354,8 @@ def seed_remotes(conn, cfg, workdir):
 
     def http(tls="verify", pem=None):
         def handler(request):
+            if request.url.host == "api.github.com":
+                return hubbed.handle_async_request(request)      # a coroutine, which MockTransport awaits
             return (firewall if request.url.host.startswith("firewall") else unraid).handler(request)
         return httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5, follow_redirects=False)
     net.http = http
@@ -327,7 +366,11 @@ def seed_remotes(conn, cfg, workdir):
     store.add(conn_w, cfg.data_dir, "firewall", "opnsense", "https://firewall.example.com:8443", OKEY, secret=OSECRET, interval=60,
               now=NOW - 100, crowdsec_url="http://192.0.2.1:8180", crowdsec_key=CSKEY,
               crowdsec_never=["203.0.113.50", "198.51.100.128/25"])
+    store.add(conn_w, cfg.data_dir, "github", "github", github.BASE, GHTOKEN, interval=github.INTERVAL, now=NOW - 100,
+              repos=[{"repo": "example-org/website", "exposed": True}, {"repo": "example-org/booking-api", "exposed": True},
+                     {"repo": "example-org/docs-site", "exposed": False}])
     asyncio.run(poll.run_once(conn_w, cfg, net, NOW))
+    rank_github(conn_w, cfg)
     # The firewall's pending update (26.1.2_3 to 26.1.5): the real changelog files in tests/fixtures, as the CVE chore would load them.
     from daemonsight.cve import opnsense as chg
     from tests import fake_changelog
@@ -435,10 +478,11 @@ def take(base: str, out: Path) -> None:
         ctx.add_cookies([{"name": "theme", "value": "dark", "url": base}])
         page = ctx.new_page()
         login(page, base)
-        shoot(page, base + "/", out / "hosts.png", limit=900)
+        shoot(page, base + "/", out / "hosts.png", limit=960)
         shoot(page, base + "/h/web-01/", out / "overview.png", limit=960, selector="section.card, .list-group-item")
         shoot(page, base + "/h/tower/images", out / "unraid-images.png", limit=960)
         shoot(page, base + "/h/web-01/images", out / "collector-images.png", limit=960)
+        shoot(page, base + "/h/github/alerts", out / "github-alerts.png", limit=960)
         ctx.close()
 
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, **opts)

@@ -44,14 +44,16 @@ import time
 from .. import db, settings
 from ..config import Config
 from ..findings import Finding
-from . import crowdsec, docker_images, docker_storage, opnsense, release, roles, store, unifi, unraid
+from . import crowdsec, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
 from .client import Graph, Net, RemoteError, Rest
 
 log = logging.getLogger("daemonsight.remote")
 UNREACHABLE_AFTER_INTERVALS = 3
 UNREACHABLE_MIN_SECONDS = 180
 MAX_PARALLEL = 4
-RULE_PREFIX = {"unraid": ("unraid.", "docker."), "opnsense": ("opnsense.", "crowdsec."), "unifi": ("unifi.",)}
+SLOW_KINDS = ("github",)       # many requests one after another: read beside the others, so that these keep their interval
+RULE_PREFIX = {"unraid": ("unraid.", "docker."), "opnsense": ("opnsense.", "crowdsec."), "unifi": ("unifi.",),
+               "github": ("github.",)}
 
 
 HOWTO_UNREACHABLE_OPNSENSE = "\n".join((
@@ -66,6 +68,12 @@ HOWTO_UNREACHABLE_UNIFI = "\n".join((
     "Open Hosts and Edit this system: check its address (https, with its port) and that the API key is still right",
     "In the UniFi Network app, Integrations lists the keys; a key stops working when its admin is removed or changed",
     "If you pinned its certificate and the controller's certificate changed, pin the new one in the same form",
+    "The finding goes away at the next good read"))
+
+HOWTO_UNREACHABLE_GITHUB = "\n".join((
+    "Check that the machine the hub runs on can reach api.github.com over HTTPS (DNS, firewall, proxy)",
+    "See https://www.githubstatus.com for a GitHub outage",
+    "The alerts shown are from the last good read; new ones are not seen until this is fixed",
     "The finding goes away at the next good read"))
 
 HOWTO_UNREACHABLE = "\n".join((
@@ -122,7 +130,8 @@ def _set_unreachable(conn, row, now: float, error: str | None) -> None:
                         f"The hub has not read this system for {int(now - base)} seconds (last good read: {since}). "
                         f"Last error: {error} Check that it is on, that its address and key are right "
                         "(Hosts, Edit) and, for a pinned certificate, that it hasn't changed.", "/", None, None,
-                        {"opnsense": HOWTO_UNREACHABLE_OPNSENSE, "unifi": HOWTO_UNREACHABLE_UNIFI}.get(row["kind"], HOWTO_UNREACHABLE))
+                        {"opnsense": HOWTO_UNREACHABLE_OPNSENSE, "unifi": HOWTO_UNREACHABLE_UNIFI,
+                         "github": HOWTO_UNREACHABLE_GITHUB}.get(row["kind"], HOWTO_UNREACHABLE))
     change = db.set_finding(conn, host, now, f, rule="remote.unreachable", key="unreachable")
     if change == "opened":
         db.add_event(conn, host, now, "remote_unreachable", f.title, severity="high", detail=error, link="/")
@@ -130,12 +139,13 @@ def _set_unreachable(conn, row, now: float, error: str | None) -> None:
         db.add_event(conn, host, now, "remote_back", "Reading this system again", link="/")
 
 
-def _record_failure(conn, row, now: float, error: str) -> None:
+def _record_failure(conn, row, now: float, error: str, unreachable: bool = True) -> None:
+    """`unreachable` False: the failure has a finding of its own, so `remote.unreachable` would say it twice."""
     fails = (row["fails"] or 0) + 1
     conn.execute("UPDATE remotes SET last_poll=?, last_error=?, fails=? WHERE id=?", (now, error, fails, row["id"]))
     if fails == 1:
         _event(conn, row["id"], now, "remote_error", "Could not read this system", "low", error)
-    _set_unreachable(conn, store.get(conn, row["id"]), now, error)
+    _set_unreachable(conn, store.get(conn, row["id"]), now, error if unreachable else None)
 
 
 def _record_success(conn, row, now: float, system: dict | None, cfg: Config | None = None) -> None:
@@ -159,6 +169,11 @@ def reconcile(conn, host: str, kind: str, now: float, cfg: Config | None = None)
         current = opnsense_rules_evaluate(conn, host, now, cfg)
     elif kind == "unifi":
         current = unifi_rules_evaluate(conn, host, now, cfg)
+    elif kind == "github":
+        if cfg is None:
+            return
+        snap = db.get_snapshot(conn, host, github.SNAPSHOT)
+        current = github_rules.evaluate(cfg, conn, host, snap.data if snap else None, open_findings(conn, host, ("github.",)), now)
     else:
         current = unraid_rules_evaluate(conn, host, now, cfg)
     for change, f in db.reconcile_findings(conn, host, now, current, only_prefix=RULE_PREFIX.get(kind, ("unraid.", "docker."))):
@@ -218,7 +233,7 @@ def crowdsec_hosts(conn, self_id: str) -> list[tuple[str, str | None]]:
     URL (a name stays a name: it is listed as not checked)."""
     out = []
     for h in conn.execute("SELECT h.id, h.address, h.kind, r.url FROM hosts h LEFT JOIN remotes r ON r.id = h.id ORDER BY h.id"):
-        if h["id"] == self_id:
+        if h["id"] == self_id or h["kind"] == "github":      # GitHub's address is not a host of the owner's
             continue
         address = h["address"]
         if h["kind"] is not None:
@@ -316,6 +331,9 @@ async def poll_one(conn, cfg: Config, row, net: Net, now: float | None = None) -
         return
     if row["kind"] == "unifi":
         await poll_unifi(conn, cfg, row, net, now)
+        return
+    if row["kind"] == "github":
+        await poll_github(conn, cfg, row, net, now)
         return
     key = store.read_key(cfg.data_dir, host)
     if key is None:
@@ -503,11 +521,61 @@ async def poll_unifi(conn, cfg: Config, row, net: Net, now: float) -> None:
     _record_success(conn, current, now, {"version": version}, cfg)
 
 
-async def run_once(conn, cfg: Config, net: Net, now: float | None = None) -> int:
-    """Poll every enabled system that is due. Returns how many were polled."""
+async def poll_github(conn, cfg: Config, row, net: Net, now: float) -> None:
+    """One read of the open Dependabot alerts of a GitHub system's repositories. Never raises. A repository that can't be read keeps its
+    last alerts and becomes a finding; a refused or missing token is one at once (`github.token`), since nothing is checked without it."""
+    host = row["id"]
+    snap = db.get_snapshot(conn, host, github.SNAPSHOT)
+    old = snap.data if snap and snap.data else None
+    if old and (old.get("until") or 0) > now:       # GitHub asked for a pause
+        return
+    token = store.read_key(cfg.data_dir, host)
+    data, refused, error = None, None, None
+    if token is None:
+        refused = "The token file is missing or unreadable. Edit the system and enter the token again."
+    else:
+        api = github.Api(token, net.http())
+        try:
+            data = await github.read_all(api, [r["repo"] for r in store.repos(row)], old, now)
+        except RemoteError as exc:
+            error = github.error_text(exc, token)
+            refused = error if exc.kind == "auth" else None
+        except Exception as exc:  # a bug here must not stop the other systems
+            log.exception("Reading %s failed", host)
+            error = f"Unexpected error: {type(exc).__name__}"
+        finally:
+            await api.aclose()
+    current = store.get(conn, host)
+    if current is None or not current["enabled"]:   # removed or disabled while we waited
+        return
+    if data is not None:
+        # A repository edited in or out while the read ran is left to the next one, which the edit already asked for.
+        states = [e["state"] for e in data["repos"].values()]
+        if states and all(s == github.ERROR for s in states):       # GitHub gave errors only: nothing was read
+            error = next(iter(data["repos"].values()))["error"]
+            _put_source(conn, host, github.SNAPSHOT, now, False, error, data)
+            _record_failure(conn, current, now, error)
+            reconcile(conn, host, "github", now, cfg)
+        else:
+            _put_source(conn, host, github.SNAPSHOT, now, True, None, data)
+            _record_success(conn, current, now, None, cfg)
+        if current["repos"] != row["repos"]:
+            conn.execute("UPDATE remotes SET last_poll=NULL WHERE id=?", (host,))
+        return
+    if refused:
+        _put_source(conn, host, github.SNAPSHOT, now, False, refused, {**(old or {"repos": {}, "until": None}), "refused": refused})
+        _record_failure(conn, current, now, refused, unreachable=False)
+    else:
+        _record_failure(conn, current, now, error)
+    reconcile(conn, host, "github", now, cfg)
+
+
+async def run_once(conn, cfg: Config, net: Net, now: float | None = None, slow: bool | None = None) -> int:
+    """Poll every enabled system that is due. Returns how many were polled. `slow` True: only the kinds that take long (`SLOW_KINDS`), False:
+    only the others, None: all."""
     now = time.time() if now is None else now
     todo = [r for r in store.all_rows(conn)
-            if r["enabled"] and (r["last_poll"] is None or now - r["last_poll"] >= r["interval"] - 1)]
+            if r["enabled"] and (slow is None or slow == (r["kind"] in SLOW_KINDS)) and (r["last_poll"] is None or now - r["last_poll"] >= r["interval"] - 1)]
     sem = asyncio.Semaphore(MAX_PARALLEL)
 
     async def one(row):
@@ -521,12 +589,25 @@ async def run_once(conn, cfg: Config, net: Net, now: float | None = None) -> int
 async def loop(cfg: Config, conn, net: Net | None = None) -> None:
     net = net or Net()
     await asyncio.sleep(3)     # let the web server finish starting
-    while True:
+    slow: asyncio.Task | None = None
+
+    async def read_slow() -> None:
         try:
-            # Read the settings afresh: switching reading on or off applies on this pass.
-            if settings.effective(cfg, conn).remote.enabled:
-                await release.refresh(conn, net)       # once a day, public page, nothing about the server is sent
-                await run_once(conn, cfg, net)
+            await run_once(conn, cfg, net, slow=True)
         except Exception:
             log.exception("Remote chore failed")
-        await asyncio.sleep(5)
+    try:
+        while True:
+            try:
+                # Read the settings afresh: switching reading on or off applies on this pass.
+                if settings.effective(cfg, conn).remote.enabled:
+                    await release.refresh(conn, net)       # once a day, public page, nothing about the server is sent
+                    if slow is None or slow.done():
+                        slow = asyncio.create_task(read_slow())
+                    await run_once(conn, cfg, net, slow=False)
+            except Exception:
+                log.exception("Remote chore failed")
+            await asyncio.sleep(5)
+    finally:
+        if slow is not None:
+            slow.cancel()

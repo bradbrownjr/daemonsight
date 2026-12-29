@@ -42,6 +42,11 @@ SECTIONS: dict[str, dict[str, list[tuple[str, str]]]] = {
                     ("gateway", "Gateway firewall")],
         "report": [("steps", "Steps"), ("decide", "Decide"), ("all", "All findings"), ("accepted", "Accepted")],
     },
+    "github": {
+        "overview": [("findings", "Findings"), ("glance", "At a glance"), ("events", "Recent changes")],
+        "alerts": [("packages", "Vulnerable packages"), ("repos", "Repositories")],
+        "report": [("steps", "Steps"), ("decide", "Decide"), ("all", "All findings"), ("accepted", "Accepted")],
+    },
     # Hosts' menu is the hosts themselves, then "Recent hub changes" (base.html builds it from menu_hosts); the
     # registry holds the fixed tail only, as the fallback when no host list is passed.
     "hub": {

@@ -428,3 +428,33 @@ textarea.ds-set-input { max-width: 28rem; }
   .ds-ptab { min-height: 44px; padding: .4rem .75rem; margin-bottom: 0; border-bottom: 1px solid var(--tblr-border-color); }
   .ds-ptab[aria-current="page"] { border-bottom: 2px solid var(--tblr-primary); }
 }
+
+/* A GitHub system's Alerts page. A package's advisories fold inside its first cell, so the columns are fixed where
+   there is room for that: opening one moves nothing sideways. */
+.ds-gh-table td { overflow-wrap: anywhere; }
+.ds-gh-list { max-width: 40rem; }
+.ds-gh-list li + li { margin-top: .6rem; }
+@media (min-width: 992px) {
+  .ds-gh-packages { table-layout: fixed; }
+  .ds-gh-repos th:first-child { width: 30%; }
+  .ds-gh-packages th:nth-child(1) { width: 34%; }
+  .ds-gh-packages th:nth-child(2) { width: 20%; }
+  .ds-gh-packages th:nth-child(3) { width: 12%; }
+  .ds-gh-packages th:nth-child(4) { width: 12%; }
+  .ds-gh-packages th:nth-child(5) { width: 11%; }
+  .ds-gh-packages th:nth-child(6) { width: 11%; }
+}
+/* Its source panels hold long link labels, which would take the width and leave the command a sliver. */
+@media (min-width: 481px) { [id^="src-gh-"] .ds-src-list { grid-template-columns: fit-content(14rem) minmax(0, 1fr); } }
+[id^="src-gh-"] .ds-src-list dd a { min-width: 0; overflow-wrap: anywhere; }
+/* Phones: the list needs the whole row, so its cell's label goes above it. */
+@media (max-width: 767.98px) {
+  .card-table.ds-gh-packages tr > td.ds-wide { padding-left: 1rem; }
+  .card-table.ds-gh-packages td.ds-wide::before { position: static; display: block; width: auto; }
+}
+
+/* The Add form's kinds don't fit a phone side by side, so they stack. */
+@media (max-width: 767.98px) {
+  .btn-group.ds-kinds { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .btn-group.ds-kinds > .btn { margin: 0 !important; min-height: 2.75rem; border-radius: var(--tblr-border-radius) !important; }
+}

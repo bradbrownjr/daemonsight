@@ -1,6 +1,6 @@
 # DaemonSight design
 
-Status: phases 1, 2, 2c, 3a and 3b are built (CVE matching for Debian, Raspberry Pi OS, Ubuntu and Fedora hosts); phase 3c parts 1 to 3 (container images: end-of-life bases, Debian, Alpine and Ubuntu CVEs) are built. Phase 4 part 1 (alert channels, alerts and digests) is built. Updated 2026-11-24.
+Status: phases 1, 2, 2c, 3a and 3b are built (CVE matching for Debian, Raspberry Pi OS, Ubuntu and Fedora hosts); phase 3c parts 1 to 3 (container images: end-of-life bases, Debian, Alpine and Ubuntu CVEs) are built. Phase 4 part 1 (alert channels, alerts and digests) is built. Updated 2026-12-29.
 
 ## Goal
 
@@ -114,6 +114,7 @@ DaemonSight knows when it first appeared and when it cleared.
 | `pkg.lists_stale` | The package lists are over 3 days old (age is the newest list file, which apt dates by the repository's publish time). Names an unset `APT::Periodic::Update-Package-Lists`, the usual cause when apt-daily.timer runs but does nothing. When `pkg.auto_updates_off` also fires it points there for the fix instead of repeating it | Low |
 | `pkg.auto_updates_off` | Nothing installs updates on its own: apt, unattended-upgrades missing, switched off (`Unattended-Upgrade` is `0` or unset) or its `apt-daily-upgrade.timer` disabled; Fedora, `dnf5-plugin-automatic` missing, its timer not enabled, or `apply_updates` off. Not raised for `role = "workstation"` (desktops update through the software centre) or when the collector couldn't read the settings | Low |
 | `cve.package` | One per source package on the hub: a CVE an update fixes, or one on CISA's KEV list that has no fix yet. The severity is the worst of its CVEs by CISA BOD 26-04's Table 1 (see "Prioritisation"): 3 days is Critical, 14 days High, 60 days Medium, "fix on system upgrade" Low. Unfixed CVEs that aren't on KEV make no finding. | Critical, High, Medium or Low |
+| `github.alert`, `github.token`, `github.token_expiry`, `github.repo`, `github.unlisted` | A repository's vulnerable packages, a refused token, one that expires soon, a repository that can't be read, repositories not on the list (see "GitHub: Dependabot alerts") | Critical to Low; High; High; Medium; Medium |
 | `cve.feed_stale` | A feed has had no successful fetch (a 200 or a 304) for over 3 days. Opened on every host with a package list | Low |
 | `os.lts` | A Debian release is past regular support and inside LTS, or an Ubuntu release is past standard support and inside ESM | Low; Medium within 180 days of the end of LTS or ESM |
 | `os.eol_soon` | A Fedora release is within 60 days of its EOL date | Low |
@@ -702,7 +703,7 @@ poll loops, the CVE chore, an upload or the hub's own rules is seen the same way
 sent after it starts.
 
 **Grouping.** Rows are sent when they are 15 seconds old, so what one poll found goes out together: ONE message per channel, however
-many findings, sections in the order Past deadline, Deadline soon, New, Worse, Resolved, each worst severity first. The headline counts
+many findings, sections in the order Past deadline, Deadline soon, New, Worse, Resolved, each with flaws on CISA's exploited list first, then worst severity first. The headline counts
 them ("DaemonSight: 3 new, 1 worse").
 
 **Failures.** A failed send keeps its rows pending and tries again after 30 s, 1 min, 2, 5, 10, 20, 30 min, then every hour; after a 429, at
@@ -1164,7 +1165,7 @@ secret, the database, `cve.db` and the saved feed files in `cve/` (about 60
 MB; not backed up, since the hub downloads them again), `backups/` and
 `daemonsight.log` (`log_file`, rotated at 5 MB, four files). The hub needs
 outbound HTTPS to `security-tracker.debian.org`, `epss.empiricalsecurity.com`,
-`www.cisa.gov` and `cveawg.mitre.org`, plus `secdb.alpinelinux.org` for Alpine images and `codeload.github.com` for an OPNsense firewall with a release
+`www.cisa.gov` and `cveawg.mitre.org`, plus `secdb.alpinelinux.org` for Alpine images, `api.github.com` for a GitHub system and `codeload.github.com` for an OPNsense firewall with a release
 update pending; it works without them, with `cve.feed_stale` after 3 days. The remote sources (OPNsense, Unraid)
 run in the hub, since they are API calls from the LAN.
 
@@ -1392,6 +1393,7 @@ is never lowered by it. The finding's text says this rule is not CISA's.
 | A collector host | The same data as the Exposure page: a listener the host firewall lets through on a public address, or a port the hub sees forwarded to the host by an OPNsense port forward or Caddy site. A public address with no such listener is not exposed. A host with no exposure data counts as exposed when an address the hub knows is publicly routable. |
 | An OPNsense firewall | Always: it is the network's edge (the directive's network-device case [84]). |
 | A container image | A running container of the image publishes a port on all addresses (or the host's address) that an OPNsense port forward or Caddy site leads to on the Unraid host, matched by the Unraid system's address. With no firewall read, the Unraid system's address decides: exposed only when publicly routable. An image no container runs, or whose containers publish no port, is not exposed. |
+| A GitHub repository | The owner's answer for that repository, yes until changed; never for a package GitHub marks as development-only. |
 | Unknown | Exposed only when the address is publicly routable (IPv4 or IPv6; private, CGNAT, link-local and ULA are not). |
 
 Whether a port forward leads to a container is decided by the port and the Unraid host's address, not by the container: a forward
@@ -1955,7 +1957,7 @@ like the CVE loop, polls each enabled system. Systems are added, edited,
 disabled and removed in the hub's web UI (Hosts, "Add a system"); there is no
 config file entry for them. `[remote] enabled = false`, or "Read remote systems"
 on the Settings page, switches the polling off; the loop reads it every pass. Keys are files under the hub's data folder, never in the database or
-`config.toml`, and the client sends only reads. Unraid, OPNsense and UniFi are done.
+`config.toml`, and the client sends only reads. Unraid, OPNsense, UniFi and GitHub are done.
 
 ### OPNsense
 
@@ -2569,6 +2571,82 @@ forward appear as ALLOW policies from it; the menu names used in the how-tos (Ad
 Policy Table), taken from Ubiquiti's help pages and the app; the port and address of a standalone self-hosted Network
 application (only UniFi OS consoles and UniFi OS Server are assumed); and whether the 10.x controllers the owner runs serve
 every endpoint of the 11.0.97 document.
+
+### GitHub: Dependabot alerts
+
+The vulnerable npm, Python and other packages in the owner's repositories. A host's package list and a container's packages don't show them:
+the Vite flaw CVE-2026-140097 was on CISA's exploited list on 2026-12-11 and in several of the owner's repositories, and the hub had nothing
+to say. One system of kind `github` holds one token and a list of repositories. Code: `remote/github.py` (the request, the parser, the test)
+and `remote/github_rules.py` (the ranking and the findings).
+
+**What is read.** `GET /repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100` on `api.github.com`, once an hour, one repository after
+another [106]. Then `GET /user/repos?affiliation=owner` [109], of which only the names are kept, without archived repositories and forks.
+Nothing else is asked: the client builds both paths itself and refuses any other. Pages follow a cursor; only the cursor is taken
+from GitHub's `Link` header, never the address in it. No redirect is followed, a page is capped at 8 MiB and a repository at 1,000 alerts,
+the token is scrubbed from every message, and an answer with the token in it is refused. Of each alert the hub keeps the number, package, manifest, scope, advisory ids, GitHub's
+severity, a one-line summary, the version range and the first fixed version.
+
+**The token** is a fine-grained personal access token for all of the owner's repositories, with the repository permission "Dependabot alerts", read
+[107]. The list of repositories needs only Metadata, read. The form refuses a classic
+token, which can't be limited to that. GitHub has no call that says what a token may do, so the hub can't check that it is allowed no more. It
+is stored like the other systems' keys.
+
+**Ranking.** The same table as every other CVE (see "Prioritisation"). The CVE chore lists the alerts' CVE ids in `match` under the pseudo-host
+`github:<system id>`, so KEV, EPSS and CISA's rating are kept for them, and works the findings out each pass. "Publicly exposed" has no address
+to look at, so the owner answers it per repository on the Alerts page: yes until changed (owner's decision, 2026-12-29: most of the
+repositories are, or will be, internet servers). A package GitHub marks as development-only is not exposed. An exploited CVE is still
+High or Critical there, because every KEV row of the table is 14 days or less. The page lists exploited ones first whatever their severity.
+
+| Alert | Severity |
+|---|---|
+| Has a CVE id | The table's |
+| No CVE id, or CVE matching is off | GitHub's rating: High for its High and Critical, else Medium; no deadline (the interim rule advisories have) |
+| GitHub calls the package malware | Critical, with steps to remove it (DaemonSight's choice) |
+
+A new alert waits for its CVE's data, an hour at most, so that one message goes out with the final severity. After the hour it is reported
+with what is known. A failed request for the CVE's record is not data, so the alert waits then too. An exploited CVE doesn't wait for CISA's
+rating: the list is asked for the ids in the alerts themselves, not for what the chore listed last. While the CVE data is being rebuilt, open
+findings and their rows keep the deadline they had. Two things don't wait for it: a package GitHub calls malware, and a new alert on a
+package with an open finding, which after its hour raises that finding to GitHub's rating if that is higher and brings it back if it was accepted.
+
+Malware goes before every other alert of its package, an exploited one included, and has no deadline: the step is to remove it.
+
+| Rule | Severity | When | `basis` |
+|---|---|---|---|
+| `github.alert` | The worst alert of the package | One per repository and package with an open alert | The advisory ids |
+| `github.token` | High | GitHub refused the token, or its file is missing. At the first failed read | Constant |
+| `github.repo` | Medium | A repository's alerts are turned off, the token can't see it or may not read it (at once), or two reads in a row failed. Also when some of its alerts could not be read | The state |
+| `github.token_expiry` | High | From 14 days before the date GitHub gives in `GitHub-Authentication-Token-Expiration` [110]. That is the finding's deadline, in whole days and never after GitHub's time, so messages remind again one to two days before. One finding per date | The date |
+| `github.unlisted` | Medium | The token can see repositories that are not on the system's list. One finding for all of them. When one appears that was not there before, a new finding (its key has the time) replaces it, so a message goes out for it, also when the old one was accepted | The time a repository last appeared, so accepting it holds until the next one |
+
+**A failure is never "no alerts".** A repository that can't be read keeps its last alerts and findings, and the page shows the reason and the
+age. One never read says "Not read", not 0. An alert that was known and can't be read in a later answer keeps its last reading, and so do
+all that are missing from an answer that was cut short: only a whole, readable answer closes a finding. At most 400 packages get a finding, the
+most urgent first, but one that is open is never closed for that. A read in which every repository failed counts as a failed read. A rate limit stops the read until the time GitHub gives. GitHub out of reach raises
+`remote.unreachable`, as for any system, after three hours.
+
+**Fixed versions.** An advisory has one per release branch, so two manifests of a repository can need different ones. An alert keeps every
+range and version pair. "Fixed in" is the highest of a package's first fixed versions, which closes all of its alerts; it is left out when one
+of them has no fix, or when they differ and one isn't plain numbers. A lower version on an older branch may do for one manifest: the list under the package says which.
+
+**What it can't see.** "Only advisories reviewed by GitHub trigger alerts" [108]. GitHub reviewed the Vite advisory on 2026-12-16, five days
+after CISA listed the CVE, so Dependabot alone would have been five days late. A second source is planned; `source` on an alert and the
+merge in `github_rules._add` are there for it, so two sources naming the same flaw make one finding. GitHub also closes an alert when the
+repository changes, not when the site running it does.
+
+**Verified live (2026-12-29)** with `gh`, read-only: the fields of 505 alerts in 11 repositories; both supported API versions give the same values
+for the fields used; the cursor's form; the 401 for a refused token, the 403 and its message for a repository with alerts off, and the 404. The
+parser and the ranking were run on 319 of those alerts.
+
+**Verified live with a real fine-grained token (2026-12-29)**, all repositories, "Dependabot alerts" read: the hub's own test and read, on a
+scratch database, read 11 of 11 repositories in 4 seconds, with the same open alerts `gh` gets. The expiry header reads
+`2027-12-29 05:00:00 UTC`; GitHub doesn't document that form, so a value that can't be read is still shown as it came and raises nothing.
+`/user/repos` gave all 36 repositories, the 8 private ones too. The token got 403 for a private repository's files, issues and secrets. An
+answer to `state=open` can hold an alert whose own `state` is `fixed` (one did, every time); the hub leaves it out.
+
+**Unverified.** The hub's page and messages with this token on the live hub; which repositories a token limited to chosen ones is shown; what one gets for a repository it does not include (documented as
+404 for a private one); the redirect of a renamed repository; the answer for an archived one ("Dependabot doesn't scan archived
+repositories" [108]); whether malware alerts come in this list.
 
 ### Unraid
 
@@ -3580,3 +3658,8 @@ The collector must stay light:
 103. Google Workspace, "Send email from a printer, scanner, or app" (`smtp.gmail.com`, port 465 SSL and 587 TLS, authentication, app password, the statement about less secure apps from 1 May 2025), read 2026-11-24: https://knowledge.workspace.google.com/admin/gmail/send-email-from-a-printer-scanner-or-app
 104. Microsoft, "How to set up a multifunction device or application to send email using Microsoft 365 or Office 365" (client SMTP submission: `smtp.office365.com`, port 587, TLS 1.2 or 1.3, SMTP AUTH per mailbox, port 465 unsupported; basic authentication scheduled for deprecation), read 2026-11-24: https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365
 105. Docker Engine API v1.54 (swagger): https://docs.docker.com/reference/api/engine/version/v1.54.yaml (ContainerArchive: `GET /containers/{id}/archive?path=`, a tar stream, 404 when missing; PutContainerArchive and ContainerArchiveInfo are the `PUT` and `HEAD` of the same URL; ContainerList: `GET /containers/json?all=1`), read 2026-11-25.
+106. GitHub REST API, "List Dependabot alerts for a repository" (parameters, cursor pages, nullable fields; versions 2022-11-28 and 2026-03-10), read 2026-12-29: https://docs.github.com/en/rest/dependabot/alerts ; requests one at a time and conditional requests: https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
+107. GitHub, fine-grained personal access tokens, read 2026-12-29: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token ; the permission: https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens ; the prefixes `github_pat_` and `ghp_`: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github
+108. GitHub, "About Dependabot alerts" ("Only advisories reviewed by GitHub trigger alerts"; "Dependabot doesn't scan archived repositories"), read 2026-12-29: https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts ; malware alerts: https://docs.github.com/en/code-security/concepts/supply-chain-security/malware-alerts
+109. GitHub REST API, "List repositories for the authenticated user", read 2026-12-29: https://docs.github.com/en/rest/repos/repos ; it needs the Metadata permission, read: https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens
+110. GitHub changelog, 2021-07-26, "Expiration options for personal access tokens" (the response header), read 2026-12-29: https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/

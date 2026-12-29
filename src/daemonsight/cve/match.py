@@ -150,7 +150,20 @@ NO_RECORD_COLS = ("NULL AS automatable, NULL AS impact, NULL AS exploitation, NU
 def host_cves(conn, host: str, states: tuple[str, ...] = STATES) -> list[dict]:
     """Every stored match for a host, with EPSS probability and percentile, KEV flag, description and CISA's SSVC rating
     (`automatable`, `impact`: None where CISA has not rated the CVE or its record has not been read yet)."""
-    marks = ",".join("?" for _ in states)
+    return _with_data(conn, "match", f"WHERE m.host = ? AND m.state IN ({','.join('?' for _ in states)})", (host, *states))
+
+
+def listed_cves(conn, cves: list[str]) -> list[dict]:
+    """The same for CVE ids that come from somewhere else than a match (a GitHub system's alerts), whether or not they are listed yet."""
+    out = []
+    for i in range(0, len(cves), 500):              # SQLite takes a limited number of parameters
+        part = cves[i:i + 500]
+        out += _with_data(conn, "(SELECT 'github' AS source, column1 AS cve, 'fix' AS state, NULL AS installed, NULL AS fixed, NULL AS urgency "
+                                f"FROM (VALUES {','.join('(?)' for _ in part)}))", "", tuple(part))
+    return out
+
+
+def _with_data(conn, table: str, where: str, params: tuple) -> list[dict]:
     rows = None
     # Ubuntu's CVE text is in its own table (the Debian tracker's is replaced whole on each load), and the CVE Services records
     # in another. A reader that meets a cve.db from before a table existed (the chore has not migrated it yet) goes without it.
@@ -162,8 +175,8 @@ def host_cves(conn, host: str, states: tuple[str, ...] = STATES) -> list[dict]:
             rows = conn.execute(
                 "SELECT m.source, m.cve, m.state, m.installed, m.fixed, m.urgency, e.score AS epss, e.pct AS pctile, "
                 f"k.cve IS NOT NULL AS kev, k.name AS kev_name, k.ransomware AS ransomware, {descr} AS descr, {cols} "
-                "FROM match m LEFT JOIN epss e ON e.cve = m.cve LEFT JOIN kev k ON k.cve = m.cve "
-                f"LEFT JOIN cve c ON c.id = m.cve {join}{rec}WHERE m.host = ? AND m.state IN ({marks})", (host, *states)).fetchall()
+                f"FROM {table} m LEFT JOIN epss e ON e.cve = m.cve LEFT JOIN kev k ON k.cve = m.cve "
+                f"LEFT JOIN cve c ON c.id = m.cve {join}{rec}{where}", params).fetchall()
             break
         except sqlite3.OperationalError:
             if (descr, records) == ("c.descr", False):
