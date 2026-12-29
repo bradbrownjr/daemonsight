@@ -2,6 +2,7 @@
 that nothing unread is ever shown as clear."""
 
 import asyncio
+import json
 import logging
 import time
 
@@ -84,20 +85,117 @@ def test_repositories_are_cleaned_and_each_listed_once():
 
 # --- the client ------------------------------------------------------------------------------------------------------------------
 
-def test_the_client_can_ask_for_nothing_but_the_alerts_list():
+def test_the_client_can_ask_for_nothing_but_the_alerts_and_the_repository_names():
     api = github.Api(TOKEN, httpx.AsyncClient(transport=FakeGitHub({})))
-    for path in ("/user", "/repos/a/b", "/repos/a/b/dependabot/alerts", "/repos/a/b/dependabot/alerts/1", "/repos/a/b/contents/x",
+    for path in ("/user", "/user/repos", "/user/repos?affiliation=owner&per_page=100&page=1&visibility=all", "/user/repos/1", "/repos/a/b", "/repos/a/b/dependabot/alerts", "/repos/a/b/dependabot/alerts/1", "/repos/a/b/contents/x",
                  "/repos/a/b/dependabot/alerts?state=open&per_page=100&after=x&state=all", "/repos/a/b/dependabot/alerts?state=open&per_page=100#x"):
         with pytest.raises(ValueError):
             asyncio.run(api._get(path))
-    assert [m for m in dir(api) if not m.startswith("_")] == ["aclose", "alerts"]
+    assert [m for m in dir(api) if not m.startswith("_")] == ["aclose", "alerts", "expires", "owned"]
+
+
+# --- the token's expiry and repositories not on the list -----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("said, at", [
+    ("2027-01-12 05:00:00 UTC", 1799730000), ("2027-01-12 00:00:00 -0500", 1799730000), ("2027-01-12T05:00:00Z", 1799730000),
+    ("2027-01-12", 1799712000), ("next Tuesday", None), ("2027-13-45 05:00:00 UTC", None)])
+def test_the_expiry_header_is_read_or_kept_as_it_came(said, at):
+    assert github.parse_expiry(said) == {"at": at, "said": said}
+    assert github.parse_expiry(None) is None and github.parse_expiry("") is None
+
+
+def expiring(days):
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(NOW + days * 86400, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def test_an_expiring_token_is_reported_two_weeks_before(cfg, conn):
+    fake = FakeGitHub({WEB: []})
+    add(cfg, conn)
+    fake.expires = expiring(15)
+    assert read(cfg, conn, fake)["expires"]["at"] and not findings(conn, "github.token_expiry")
+    read(cfg, conn, fake, NOW + 86400 + 60)
+    (f,) = findings(conn, "github.token_expiry")
+    assert f["severity"] == "high" and f["deadline_days"] == 13 and expiring(15)[:10] in f["title"] and "Read-only" in f["howto"]
+    read(cfg, conn, fake, NOW + 6 * 86400)
+    (g,) = findings(conn, "github.token_expiry")
+    assert (g["id"], g["title"], g["deadline_days"]) == (f["id"], f["title"], 13)        # the same finding and date, not a new message
+    fake.token = "github_pat_" + "z" * 40                                                 # it ran out: the refused token takes over
+    read(cfg, conn, fake, NOW + 16 * 86400)
+    assert findings(conn, "github.token") and not findings(conn, "github.token_expiry")
+
+
+def test_a_replaced_token_ends_the_reminder(cfg, conn):
+    fake = FakeGitHub({WEB: []})
+    add(cfg, conn)
+    fake.expires = expiring(3)
+    read(cfg, conn, fake)
+    assert findings(conn, "github.token_expiry")
+    fake.expires = expiring(300)
+    read(cfg, conn, fake, NOW + 3600)
+    assert not findings(conn, "github.token_expiry")
+
+
+def test_the_expiry_reminder_reaches_a_default_channel(cfg, conn):
+    from daemonsight.notify import engine
+    conn.execute("INSERT INTO notify_channels (name, kind, created_at) VALUES ('Ops', 'discord', ?)", (NOW - 60,))
+    fake = FakeGitHub({WEB: []})
+    fake.expires = expiring(10)
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    kinds = []
+    for at in (NOW + 1, NOW + 5 * 86400, NOW + 9.5 * 86400):
+        engine.scan(conn, at)
+        kinds.append([r["kind"] for r in conn.execute("SELECT kind FROM notify_events ORDER BY id")])
+    assert kinds == [["opened"], ["opened"], ["opened", "deadline_soon"]]
+
+
+def row_of(name, **kw):
+    return {"full_name": name, "archived": False, "fork": False, "private": True, "description": "secret plans", **kw}
+
+
+def test_a_repository_not_on_the_list_is_one_finding_that_returns_when_the_set_changes(cfg, conn):
+    fake = FakeGitHub({WEB: []})
+    fake.owned = [row_of("Example-Org/Website"), row_of("example-org/new-app"), row_of("example-org/old", archived=True),
+                  row_of("example-org/copy", fork=True), row_of("../etc"), "junk"]
+    add(cfg, conn)
+    data = read(cfg, conn, fake)
+    assert data["owned"]["names"] == ["example-org/new-app", "Example-Org/Website"] and "secret plans" not in json.dumps(data)
+    (f,) = findings(conn, "github.unlisted")
+    assert f["severity"] == "medium" and f["title"].startswith("new-app is not checked") and "website" not in f["detail"].lower()
+    fake.owned.append(row_of("example-org/newer"))
+    read(cfg, conn, fake, NOW + 3600)
+    (g,) = findings(conn, "github.unlisted")
+    assert g["title"].startswith("2 of your") and g["basis"] != f["basis"]
+    store.set_repos(conn, "github", [{"repo": r, "exposed": True} for r in (WEB, "example-org/new-app", "example-org/newer")])
+    poll.reconcile(conn, "github", "github", NOW + 3700, cfg)
+    assert not findings(conn, "github.unlisted")
+
+
+def test_the_list_of_repositories_has_pages(cfg, conn):
+    fake = FakeGitHub({WEB: []})
+    fake.owned = [row_of(f"example-org/r{i:03d}") for i in range(230)]
+    add(cfg, conn)
+    assert len(read(cfg, conn, fake)["owned"]["names"]) == 230
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_a_list_of_repositories_that_cant_be_read_keeps_the_last_one_and_the_alerts(cfg, conn, status):
+    fake = FakeGitHub({WEB: [alert(1)]})
+    fake.owned = [row_of(WEB), row_of("example-org/new-app")]
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    fake.owned = status
+    data = read(cfg, conn, fake, NOW + 3600)
+    assert data["owned"]["names"] == ["example-org/new-app", WEB] and data["owned"]["read_at"] == NOW and f"HTTP {status}" in data["owned"]["error"]
+    assert data["repos"][WEB]["state"] == "ok" and findings(conn, "github.unlisted")
 
 
 def test_every_page_is_read(cfg, conn):
     add(cfg, conn)
     fake = FakeGitHub({WEB: [alert(i, f"p{i}") for i in range(1, 251)]})
     e = read(cfg, conn, fake)["repos"][WEB]
-    assert len(e["alerts"]) == 250 and len(fake.requests) == 3 and not e["truncated"]
+    assert len(e["alerts"]) == 250 and len(fake.reads) == 3 and not e["truncated"]
 
 
 def test_more_pages_than_the_cap_is_said(cfg, conn, monkeypatch):
@@ -121,7 +219,7 @@ def test_a_redirect_is_not_followed(cfg, conn):
     add(cfg, conn)
     fake = FakeGitHub({WEB: "moved"})
     assert read(cfg, conn, fake)["repos"][WEB]["state"] == github.MISSING
-    assert len(fake.requests) == 1
+    assert len(fake.reads) == 1
 
 
 def test_an_alert_that_cannot_be_read_is_counted_and_reported(cfg, conn):
@@ -201,10 +299,10 @@ def test_github_out_of_reach_is_unreachable_and_keeps_the_alerts(cfg, conn):
     feed(cfg, conn)
     rank(cfg, conn)
     fake.repos = {WEB: "down", API: "down"}
-    n = len(fake.requests)
+    n = len(fake.reads)
     for h in range(1, 5):
         read(cfg, conn, fake, NOW + h * 3600)
-    assert len(fake.requests) == n + 4                        # it stops at the first repository
+    assert len(fake.reads) == n + 4                        # it stops at the first repository
     assert findings(conn, "remote.unreachable") and len(findings(conn)) == 1
 
 
@@ -212,10 +310,10 @@ def test_a_rate_limit_pauses_until_the_time_github_gave(cfg, conn):
     add(cfg, conn, (WEB, API))
     fake = FakeGitHub({WEB: "limited", API: [alert(1)]})
     data = read(cfg, conn, fake)
-    assert data["until"] == NOW + 120 and len(fake.requests) == 1
+    assert data["until"] == NOW + 120 and len(fake.reads) == 1
     assert {e["state"] for e in data["repos"].values()} == {"limited"} and all(e["read_at"] is None for e in data["repos"].values())
     read(cfg, conn, fake, NOW + 60)
-    assert len(fake.requests) == 1                            # still paused: nothing is sent
+    assert len(fake.reads) == 1                            # still paused: nothing is sent
     fake.repos[WEB] = []
     data = read(cfg, conn, fake, NOW + 121)
     assert {e["state"] for e in data["repos"].values()} == {"ok"}

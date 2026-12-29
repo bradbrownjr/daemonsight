@@ -1,7 +1,9 @@
-"""Open Dependabot alerts of the owner's GitHub repositories: the one request the hub sends, what is kept, and the test.
+"""Open Dependabot alerts of the owner's GitHub repositories: the two requests the hub sends, what is kept, and the test.
 
-One endpoint, always a GET: `GET /repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100`
-(https://docs.github.com/en/rest/dependabot/alerts, read 2026-12-29). Facts used, from GitHub's docs unless marked "seen":
+Two endpoints, always a GET: `GET /repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100`
+(https://docs.github.com/en/rest/dependabot/alerts, read 2026-12-29), and `GET /user/repos?affiliation=owner`
+(https://docs.github.com/en/rest/repos/repos, needs only the Metadata permission) to notice a repository that is not on the list. Of
+that second answer only the names are kept. Facts used, from GitHub's docs unless marked "seen":
 
 * The token is a fine-grained personal access token (prefix `github_pat_`) with the repository permission "Dependabot alerts",
   read (https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens). A classic
@@ -17,6 +19,11 @@ One endpoint, always a GET: `GET /repos/{owner}/{repo}/dependabot/alerts?state=o
 * Failures. Seen: a refused token is 401 "Bad credentials"; a repository with alerts off is 403 "Dependabot alerts are
   disabled for this repository."; one that does not exist is 404. Documented: a private repository the token has no access to
   is 404 as well. A renamed repository is expected to be a redirect (not seen), which is not followed: the token would go along.
+* Expiry: a reply to a token that expires carries `GitHub-Authentication-Token-Expiration`
+  (https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/). The format of its value is not documented;
+  `parse_expiry` takes a date, a time and a zone, and a value it can't read is shown as it came.
+* Which repositories `/user/repos` gives a token limited to chosen ones is not documented. A token for all the owner's repositories
+  sees a new one without being edited, so that is what the form's steps ask for.
 * Rate limits: `retry-after`, else `x-ratelimit-reset` when `x-ratelimit-remaining` is 0, else wait at least a minute
   (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Requests go one at a time, as GitHub asks.
 
@@ -28,6 +35,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -50,7 +58,10 @@ DOCS_URL = "https://docs.github.com/en/rest/dependabot/alerts#list-dependabot-al
 TOKEN_RE = re.compile(r"^github_pat_[A-Za-z0-9_]{20,180}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$")
 PATH_RE = re.compile(r"/repos/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/dependabot/alerts"
-                     r"\?state=open&per_page=\d{1,3}(?:&after=[A-Za-z0-9%._~-]{1,600})?")
+                     r"\?state=open&per_page=\d{1,3}(?:&after=[A-Za-z0-9%._~-]{1,600})?"
+                     r"|/user/repos\?affiliation=owner&per_page=\d{1,3}&page=\d{1,2}")
+EXPIRY_HEADER = "github-authentication-token-expiration"
+EXPIRY_RE = re.compile(r"(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d:\d\d)(?:\.\d+)?)? ?(UTC|GMT|Z|[+-]\d\d:?\d\d)?")
 CURSOR_RE = re.compile(r"^[A-Za-z0-9+/=_-]{1,400}$")
 CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,10}$")
 GHSA_RE = re.compile(r"^GHSA(?:-[a-z0-9]{4}){3}$")
@@ -66,6 +77,20 @@ class Limited(RemoteError):
     def __init__(self, until: float):
         super().__init__(LIMITED, "GitHub's rate limit is reached. The hub asks again after the time GitHub gave.")
         self.until = until
+
+
+def parse_expiry(raw: str | None) -> dict | None:
+    """The token's expiry from the header: {"at": time or None when it can't be read, "said": the header's text}. None without a header."""
+    said = text(raw, 60)
+    if not said:
+        return None
+    m = EXPIRY_RE.fullmatch(said)
+    try:
+        zone = "+0000" if m[3] in (None, "UTC", "GMT", "Z") else m[3].replace(":", "")
+        at = datetime.strptime(f"{m[1]} {m[2] or '00:00:00'} {zone}", "%Y-%m-%d %H:%M:%S %z").astimezone(timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        at = None
+    return {"at": at, "said": said}
 
 
 # --- what the form takes ---------------------------------------------------------------------------------------------------
@@ -126,12 +151,14 @@ def next_cursor(link: str | None) -> str | None:
 
 
 class Api:
-    """GitHub's REST API, one GET. `alerts` builds the only path there is, and `_get` refuses any other. No redirect is followed
-    (the token would go to the new address), a reply is capped, and the token is scrubbed from every message."""
+    """GitHub's REST API, two GETs. `alerts` and `owned` build the only paths there are, and `_get` refuses any other. No redirect is
+    followed (the token would go to the new address), a reply is capped, and the token is scrubbed from every message. `expires` is what
+    the last reply said about the token's expiry (`parse_expiry`)."""
 
     def __init__(self, token: str, http: httpx.AsyncClient):
         self._token = token
         self._http = http
+        self.expires: dict | None = None
         self._headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
                          "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
 
@@ -150,30 +177,57 @@ class Api:
             if not isinstance(rows, list):
                 raise RemoteError("http", "GitHub's answer was not a list of alerts.")
             return rows, next_cursor(headers.get("link"))
+        raise self._error(status, headers, body, now)
+
+    async def owned(self, now: float) -> list[str]:
+        """The full names of the repositories the token's owner has and this token can see, archived ones and forks left out (Dependabot
+        doesn't scan the first, and a fork's flaws are its source's). RemoteError as for `alerts`."""
+        names: set[str] = set()
+        for page in range(1, PAGES_MAX + 1):
+            status, headers, body = await self._get(f"/user/repos?affiliation=owner&per_page={PER_PAGE}&page={page}")
+            if status != 200:
+                raise self._error(status, headers, body, now)
+            try:
+                rows = json.loads(body)
+            except ValueError:
+                raise RemoteError("http", "GitHub's answer was not JSON.") from None
+            if not isinstance(rows, list):
+                raise RemoteError("http", "GitHub's answer was not a list of repositories.")
+            for r in map(_dict, rows):
+                name = r.get("full_name")
+                if isinstance(name, str) and REPO_RE.match(name) and not r.get("archived") and not r.get("fork"):
+                    names.add(name)
+            if len(rows) < PER_PAGE:
+                break
+        return sorted(names, key=str.casefold)
+
+    def _error(self, status: int, headers: httpx.Headers, body: bytes, now: float) -> RemoteError:
+        """What a reply other than 200 means."""
         said = self._said(body)
         if status == 401:
-            raise RemoteError("auth", "GitHub refused the token (HTTP 401). It has expired, was revoked or was mistyped.")
+            return RemoteError("auth", "GitHub refused the token (HTTP 401). It has expired, was revoked or was mistyped.")
         if status == 429 or (status == 403 and (headers.get("retry-after") or headers.get("x-ratelimit-remaining") == "0"
                                                 or "rate limit" in said.lower())):
-            raise Limited(gh_wait_until(headers, now))
+            return Limited(gh_wait_until(headers, now))
         if status == 403 and "alerts are disabled" in said.lower():
-            raise RemoteError(DISABLED, "Dependabot alerts are turned off for this repository on GitHub.")
+            return RemoteError(DISABLED, "Dependabot alerts are turned off for this repository on GitHub.")
         if status == 403:
-            raise RemoteError(FORBIDDEN, "GitHub won't let this token read the repository's Dependabot alerts (HTTP 403)"
-                              + (f": {said}" if said else "."))
+            return RemoteError(FORBIDDEN, "GitHub won't let this token read the repository's Dependabot alerts (HTTP 403)"
+                               + (f": {said}" if said else "."))
         if status == 404:
-            raise RemoteError(MISSING, "GitHub has no such repository for this token (HTTP 404). Its name may be wrong, or the token "
-                                       "doesn't include it.")
+            return RemoteError(MISSING, "GitHub has no such repository for this token (HTTP 404). Its name may be wrong, or the token "
+                                        "doesn't include it.")
         if 300 <= status < 400:
-            raise RemoteError(MISSING, "GitHub redirected the request, as it does for a renamed or moved repository. Redirects are "
-                                       "not followed. Enter its present name.")
-        raise RemoteError("http", f"GitHub answered HTTP {status}.")
+            return RemoteError(MISSING, "GitHub redirected the request, as it does for a renamed or moved repository. Redirects are "
+                                        "not followed. Enter its present name.")
+        return RemoteError("http", f"GitHub answered HTTP {status}.")
 
     async def _get(self, path: str) -> tuple[int, httpx.Headers, bytes]:
         if not PATH_RE.fullmatch(path):
-            raise ValueError("only the Dependabot alerts list may be requested")
+            raise ValueError("only the Dependabot alerts and the list of repositories may be requested")
         try:
             async with self._http.stream("GET", BASE + path, headers=self._headers, follow_redirects=False) as r:
+                self.expires = parse_expiry(r.headers.get(EXPIRY_HEADER))
                 body = bytearray()
                 async for chunk in r.aiter_bytes():
                     body += chunk
@@ -263,7 +317,8 @@ def failed(prev: dict | None, state: str, error: str, now: float) -> dict:
 
 
 async def read_all(api: Api, repos: list[str], old: dict | None, now: float) -> dict:
-    """The snapshot: {"repos": {name: entry}, "until", "refused"}. A refused token or certificate, and a GitHub that can't be reached
+    """The snapshot: {"repos": {name: entry}, "until", "refused", "expires", "owned"}. "expires" is `parse_expiry`'s; "owned" is {"names",
+    "read_at", "error"}: every repository the token can see, or the last good list with the reason a new one could not be had. A refused token or certificate, and a GitHub that can't be reached
     at all, end the read (RemoteError). A pause GitHub asks for ends it too, but keeps what was read: the repositories left are marked."""
     before = _dict(_dict(old).get("repos"))
     out: dict[str, dict] = {}
@@ -287,13 +342,21 @@ async def read_all(api: Api, repos: list[str], old: dict | None, now: float) -> 
             out[repo] = failed(prev, state, exc.message, now)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             out[repo] = failed(prev, ERROR, f"Unexpected answer: {type(exc).__name__}", now)
-    return {"repos": out, "until": until, "refused": None}
+    owned = {"names": [], "read_at": None, **_dict(_dict(old).get("owned")), "error": None}
+    try:
+        if stop is not None:
+            raise RemoteError(*stop)
+        owned = {"names": await api.owned(now), "read_at": now, "error": None}
+    except RemoteError as exc:
+        until = exc.until if isinstance(exc, Limited) else until
+        owned["error"] = "GitHub won't let this token list repositories (HTTP 403)." if exc.kind == FORBIDDEN else exc.message
+    return {"repos": out, "until": until, "refused": None, "expires": api.expires, "owned": owned}
 
 
 # --- test connection -----------------------------------------------------------------------------------------------------------
 
 TOKEN_NOTE = ("GitHub has no call that says what a token may do, so DaemonSight can't check that this one is limited to reading "
-              "Dependabot alerts. It only ever sends that one GET request.")
+              "Dependabot alerts. It only ever reads those and the names of your repositories.")
 
 
 @dataclass
@@ -322,10 +385,25 @@ async def probe(net: Net, token: str, repos: list[str], now: float) -> Probe:
         out.sources.append({"title": repo, "state": e["state"],
                             "note": e["error"] or f"{n} open alert{'' if n == 1 else 's'}" + (" (more exist)" if e["truncated"] else "")})
     good = [e for e in data["repos"].values() if e["state"] == OK]
-    out.facts = [("Repositories read", f"{len(good)} of {len(repos)}"), ("Open alerts", str(sum(len(e["alerts"]) for e in good)))]
+    out.facts = [("Repositories read", f"{len(good)} of {len(repos)}"), ("Open alerts", str(sum(len(e["alerts"]) for e in good))),
+                 ("Token expires", expiry_text(data["expires"]))]
+    chosen = {r.casefold() for r in repos}
+    more = [n for n in data["owned"]["names"] if n.casefold() not in chosen]
+    if more:
+        out.facts.append(("Not on the list", ", ".join(more[:10]) + (f" and {len(more) - 10} more" if len(more) > 10 else "")))
     if not good:
         out.problem = "None of the repositories could be read. " + next(iter(data["repos"].values()))["error"]
     return out
+
+
+def expiry_text(expires: dict | None) -> str:
+    if not expires:
+        return "GitHub gave no date"
+    return expiry_date(expires["at"]) if expires["at"] else f"GitHub says {expires['said']}"
+
+
+def expiry_date(at: float) -> str:
+    return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%d")
 
 
 def error_text(exc: Exception, token: str | None) -> str:

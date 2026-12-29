@@ -97,7 +97,17 @@ def _glance(data: dict, view: dict, row) -> list[dict]:
     if row:
         out.append({"title": "Last read", "value": fmt_ago(row["last_ok"]) if row["last_ok"] else "never",
                     "alert": (row["last_error"] or "")[:120] if row["fails"] else None})
+    if not data.get("refused") and known:
+        out.append({"title": "Token expires", **_expiry(data), "link": "/alerts#repos"})
     return out
+
+
+def _expiry(data: dict) -> dict:
+    e = data.get("expires")
+    left = int((e["at"] - time.time()) // 86400) if e and e["at"] else None
+    soon = left is not None and left <= github_rules.EXPIRY_DAYS
+    return {"value": github.expiry_text(e), "alert": "replace it" if soon else None,
+            "note": None if left is None or soon else f"in {_plural(left, 'day', 'days')}"}
 
 
 # --- Alerts ----------------------------------------------------------------------------------------------------
@@ -208,11 +218,16 @@ def alerts(conn, cfg: Config) -> dict:
             "items": [_item(i, all_dev) for i in g["items"][:ITEMS_SHOWN]], "more": max(0, len(g["items"]) - ITEMS_SHOWN),
             "src": {**prov.github_package(g, _repo_url(g["repo"]), view["cve_data"]), "finding": f, "anchor": g["anchor"]}})
 
-    token = findings.get(("github.token", "token"))
+    token = findings.get(("github.token", "token")) or findings.get(("github.token_expiry", "token"))
+    owned = data.get("owned") or {}
+    missing = findings.get(("github.unlisted", "repositories"))
     return {
         "host": views._host(cfg, snaps), "groups": groups, "empty": _empty(view["repos"], refused),
         "cve_data": view["cve_data"], "directive": priority.current().name,
         "refused": refused, "failed": row["last_error"][:200] if row and row["fails"] and row["last_error"] and not refused else None,
+        "expiry": _expiry(data) if data.get("expires") and not refused else None,
+        "unlisted": github_rules.unlisted(data, view["repos"]), "unlisted_status": status_of(False, missing) if missing else None,
+        "owned_error": owned.get("error"), "owned_age": fmt_ago(owned["read_at"]) if owned.get("read_at") else None,
         "repos": [_repo_row(r, refused, findings.get(("github.repo", r["name"]))) for r in view["repos"]],
         "src": {"packages": prov.github_section("packages"),
                 "repos": {**prov.github_section("repos"), "finding": token, "anchor": "repos"}},

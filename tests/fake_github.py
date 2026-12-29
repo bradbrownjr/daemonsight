@@ -32,8 +32,29 @@ class FakeGitHub(httpx.AsyncBaseTransport):
         self.repos, self.token, self.page = repos, token, page
         self.requests: list[httpx.Request] = []
         self.limit_headers = {"retry-after": "120"}
+        self.expires: str | None = None         # the token's expiry header
+        self.owned: list | int | None = None    # what /user/repos answers: rows, an HTTP status, or None for just `repos`
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        got = self._answer(request)
+        if self.expires and got.status_code != 401:
+            got.headers["github-authentication-token-expiration"] = self.expires
+        return got
+
+    @property
+    def reads(self) -> list[httpx.Request]:
+        """The requests for alerts, without the one for the list of repositories."""
+        return [r for r in self.requests if r.url.path != "/user/repos"]
+
+    def _repos(self, q: dict) -> httpx.Response:
+        assert set(q) == {"affiliation", "per_page", "page"} and q["affiliation"] == ["owner"], q
+        if isinstance(self.owned, int):
+            return self._say(self.owned, "Resource not accessible by personal access token")
+        rows = [{"full_name": n, "archived": False, "fork": False} for n in self.repos] if self.owned is None else self.owned
+        size, page = int(q["per_page"][0]), int(q["page"][0])
+        return httpx.Response(200, content=json.dumps(rows[size * (page - 1):size * page]).encode())
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         url = request.url
         assert request.method == "GET" and url.scheme == "https" and url.host == "api.github.com", str(url)
@@ -41,6 +62,10 @@ class FakeGitHub(httpx.AsyncBaseTransport):
         assert request.headers["accept"] == "application/vnd.github+json" and request.headers["x-github-api-version"] == "2026-03-10"
         assert request.headers["user-agent"].startswith("DaemonSight/")
         parts = url.path.strip("/").split("/")
+        if url.path == "/user/repos":
+            if request.headers.get("authorization") != f"Bearer {self.token}":
+                return self._say(401, "Bad credentials")
+            return self._repos(parse_qs(url.query.decode()))
         assert parts[0] == "repos" and parts[3:] == ["dependabot", "alerts"], url.path
         q = parse_qs(url.query.decode())
         assert set(q) <= {"state", "per_page", "after"} and q["state"] == ["open"], q

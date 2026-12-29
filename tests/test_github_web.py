@@ -300,6 +300,28 @@ def test_a_long_list_of_advisories_is_cut_and_says_so(cfg, conn, fake):
     assert r.count("<li>") == 30 and "5 more:" in r and "35 advisories" in r
 
 
+def test_the_page_says_when_the_token_expires_and_what_is_not_on_the_list(cfg, conn, fake):
+    from datetime import datetime, timedelta, timezone
+    fake.expires = (datetime.now(timezone.utc) + timedelta(days=60, hours=1)).strftime("%Y-%m-%d %H:%M:%S UTC")
+    fake.owned = [{"full_name": n} for n in (WEB, API, "example-org/new-app")]
+    seed(cfg, conn, fake)
+    c = browser(cfg, fake)
+    repos = card(c.get("/h/github/alerts").text, "repos")
+    assert f"Token expires: {fake.expires[:10]}" in repos and "(in 60 days)" in repos and "1 not on the list" in repos and "example-org/new-app" in repos
+    assert fake.expires[:10] in card(c.get("/h/github/").text, "glance")
+    fake.expires = (datetime.now(timezone.utc) + timedelta(days=5)).strftime("%Y-%m-%d %H:%M:%S UTC")
+    fake.owned = 403
+    read(cfg, conn, fake, time.time())
+    page = c.get("/h/github/alerts").text
+    check_panels(page)
+    repos = card(page, "repos")
+    assert "replace it" in repos and 'name="rule" value="github.token_expiry"' in repos and Forms(page).deepest == 1
+    assert "Could not check for new repositories: GitHub won&#39;t let this token list repositories (HTTP 403)." in repos
+    fake.expires = None
+    read(cfg, conn, fake, time.time())
+    assert "GitHub gave no date" in card(c.get("/h/github/").text, "glance")
+
+
 def test_text_from_github_is_escaped(cfg, conn, fake):
     evil = "<script>alert(1)</script>"
     fake.repos[WEB] = [alert(1, evil, summary="[x](javascript:alert(2)) <img src=x onerror=alert(3)>", manifest='"><script>m()</script>')]

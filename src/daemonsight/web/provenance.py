@@ -935,7 +935,7 @@ def unifi_updates() -> dict:
 # --- GitHub (Dependabot alerts, read by the hub over REST, GET only) -----------------------------------------------
 
 def _github_request(repo: str) -> dict:
-    """The one request there is, with $TOKEN for the token."""
+    """The request for one repository's alerts, with $TOKEN for the token."""
     from ..remote import github
     return text("Same request, $TOKEN",      # short: a long label leaves the command a sliver of the panel
                 f"curl -s -H \"Authorization: Bearer $TOKEN\" -H 'Accept: application/vnd.github+json' "
@@ -958,7 +958,7 @@ def github_section(part: str) -> dict:
     entries = [plain("Reachable from the internet", "Your answer for each repository, saved in the hub and never sent to GitHub. It is "
                                                     "\"Publicly exposed\" in the ranking; a development-only package never counts as exposed"),
                plain("The token", github.TOKEN_NOTE), every, _github_request("OWNER/REPO"), docs]
-    return {"title": "Repositories", "read": "GitHub's REST API, GET only: one request per repository (more for over 100 alerts)",
+    return {"title": "Repositories", "read": "GitHub's REST API, GET only: one request per repository (more for over 100 alerts), and one for the names of your repositories",
             "entries": entries}
 
 

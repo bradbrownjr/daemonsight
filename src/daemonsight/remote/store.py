@@ -112,10 +112,11 @@ GUIDES = {
         "steps": [
             "On GitHub, open your profile picture → Settings → Developer settings → Personal access tokens → Fine-grained tokens and select "
             "Generate new token.",
-            "Name it daemonsight and choose an expiration date. When it expires, DaemonSight opens a High finding; it does not know the date "
-            "beforehand.",
+            "Name it daemonsight and choose an expiration date. DaemonSight opens a High finding 14 days before it, and again if the "
+            "token stops working.",
             "Resource owner: the account that owns the repositories. One token covers one owner.",
-            "Repository access: Only select repositories, then pick the ones you list here.",
+            "Repository access: All repositories. DaemonSight can then tell you about a new repository, and the token needs no change for it. "
+            "With Only select repositories, a new private one may never be seen.",
             "Permissions: under Repository permissions set Dependabot alerts to Read-only. Add nothing else.",
             "Generate token and copy it. GitHub shows it once. Paste it here.",
             "Each repository needs Dependabot alerts turned on: the repository → Settings → Advanced Security → Dependabot alerts.",

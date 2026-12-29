@@ -10,7 +10,7 @@
   "read": "The UniFi Network API has no read-only key and no call that says what a key may do, so DaemonSight cannot check it. Make the key as a dedicated local admin with the View Only role: that role is what limits it. DaemonSight sends only GET requests and refuses any other, and its Test never writes anything to find out. If the key was made by an owner or a super admin, it can change the network, and so could anyone who got hold of it. The Wi-Fi password is not read: DaemonSight asks for the list of networks, which holds only each one's security type, never the detail that carries the password.",
   "entries": []} %}
 {% set repos_help = {"title": "Which alerts are read",
-  "read": "The open Dependabot alerts of each repository, through GitHub's API. DaemonSight sends one kind of request, a GET for that list, and changes nothing on GitHub. Dependabot alerts must be turned on in each repository; one that has them off is reported as a finding, not as having no alerts. Every repository counts as reachable from the internet until you say otherwise on the system's Alerts page.",
+  "read": "The open Dependabot alerts of each repository, through GitHub's API. DaemonSight sends two kinds of request, a GET for that list and one for the names of your repositories, and changes nothing on GitHub. Dependabot alerts must be turned on in each repository; one that has them off is reported as a finding, not as having no alerts. Every repository counts as reachable from the internet until you say otherwise on the system's Alerts page.",
   "entries": []} %}
 <div class="mb-4">
   <div class="page-pretitle">Systems the hub reads over their API</div>

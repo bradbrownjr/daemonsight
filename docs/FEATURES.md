@@ -147,7 +147,8 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   table as your servers, with the version that fixes it.
 - **Exploited flaws first.** One on CISA's exploited list is always High or Critical, even in a development-only package.
 - **Failures are visible.** A refused token, a repository with alerts turned off and a rate limit each say so. None of them looks like "no alerts".
-- **Least privilege.** A fine-grained token with one read permission, and one kind of request.
+- **Reminders.** A High finding 14 days before the token expires, and one that names repositories you haven't added.
+- **Least privilege.** A fine-grained token that can read alerts and repository names, and two kinds of request, both GET.
 
 ## OPNsense and CrowdSec
 

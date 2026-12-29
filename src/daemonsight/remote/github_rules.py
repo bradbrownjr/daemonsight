@@ -20,6 +20,10 @@ altogether (cve.db being rebuilt) an open finding stays as it is.
 What could not be read is a finding of its own: `github.token` (refused or missing: no repository is read) and `github.repo` (one
 repository). Both keep the last alerts' findings open.
 
+Two reminders: `github.token_expiry` (High, from `EXPIRY_DAYS` before the date GitHub gives; its deadline is that date, so the messages' own
+deadline reminder comes again a day before) and `github.unlisted` (Medium: repositories the token can see that are not on the list, one
+finding for all of them; accepting it holds until the set changes).
+
 `source` on an alert says who reported it. Alerts of one package that name the same CVE or advisory are one entry with every source that
 reported it, so a second source can overlap with Dependabot without a second finding.
 """
@@ -37,6 +41,7 @@ PSEUDO = "github:"               # no host id can hold a colon (hub.HOST_RE)
 WAIT_SECONDS = 3600
 SHOWN = 4                        # advisories named in a finding's text
 MAX_FINDINGS = 400
+EXPIRY_DAYS = 14
 SOURCES = {"dependabot": "GitHub Dependabot"}
 SEV = priority.SEV_ORDER
 
@@ -45,6 +50,12 @@ HOWTO_TOKEN = "\n".join((
     "Regenerate it, or make a new one with the repository permission Dependabot alerts set to Read-only and nothing else",
     "Open Hosts and Edit this system, paste the new token, Test connection, then Save",
     "The finding goes away at the next good read"))
+HOWTO_UNLISTED = "\n".join((
+    "Open Hosts and Edit this system, add the repositories that should be checked, Test connection, then Save",
+    "If the token is limited to chosen repositories, add them to it too: on GitHub, Settings → Developer settings → Personal access tokens → "
+    "Fine-grained tokens",
+    "Turn on Dependabot alerts in each: the repository → Settings → Advanced Security",
+    "If the rest don't need checking, accept this finding. It comes back when the set changes"))
 HOWTO_REPO = {
     github.DISABLED: ("On GitHub, open the repository → Settings → Advanced Security and enable Dependabot alerts",),
     github.MISSING: ("Check the repository's name in Hosts, Edit this system",
@@ -302,6 +313,36 @@ def repo_finding(r: dict) -> Finding | None:
                    f"{state}:{bool(r['skipped'])}:{r['truncated']}", "\n".join(HOWTO_REPO.get(state, ())) or None)
 
 
+def unlisted(data: dict | None, repos: list[dict]) -> list[str]:
+    """Repositories the token can see that are not on the system's list. `repos`: `load`'s."""
+    chosen = {r["name"].casefold() for r in repos}
+    return [n for n in ((data or {}).get("owned") or {}).get("names", []) if n.casefold() not in chosen]
+
+
+def expiry_finding(expires: dict | None, prior: dict | None, now: float) -> Finding | None:
+    at = (expires or {}).get("at")
+    if not at or at - now > EXPIRY_DAYS * 86400:
+        return None
+    day = github.expiry_date(at)
+    old = (prior or {}).get(("github.token_expiry", "token"))
+    # The deadline counts from when the finding opened, so it stays the same date at each read.
+    since = old["first_seen"] if old is not None and old["basis"] == day else now
+    return Finding("github.token_expiry", "token", "high", f"The GitHub token expires on {day}",
+                   "After that date GitHub refuses it and no repository is checked. Replace it before then.", "/alerts#repos", None, day, HOWTO_TOKEN,
+                   max(1, int((at - since) // 86400)))
+
+
+def unlisted_finding(names: list[str]) -> Finding | None:
+    if not names:
+        return None
+    n = len(names)
+    return Finding("github.unlisted", "repositories", "medium",
+                   f"{names[0].split('/')[1]} is not checked for vulnerable packages" if n == 1 else
+                   f"{n} of your GitHub repositories are not checked for vulnerable packages",
+                   (f"The token can see {'it, but it is' if n == 1 else 'them, but they are'} not on this system's list: {', '.join(names)}.")[:3900],
+                   "/alerts#repos", None, "names:" + digest(names), HOWTO_UNLISTED)
+
+
 def evaluate(cfg, conn, system: str, data: dict | None, prior: dict | None, now: float) -> list[Finding]:
     """Every `github.*` finding that holds now. `prior` is the open ones (poll.open_findings)."""
     view = load(cfg, conn, system, data, now)
@@ -311,6 +352,10 @@ def evaluate(cfg, conn, system: str, data: dict | None, prior: dict | None, now:
         out.append(Finding("github.token", "token", "high", "GitHub refuses the token: no repository is being checked",
                            f"{refused} New alerts are not seen until this is fixed; the ones shown are from the last good read.", "/alerts#repos",
                            None, "token", HOWTO_TOKEN))
+    elif f := expiry_finding((data or {}).get("expires"), prior, now):
+        out.append(f)
+    if f := unlisted_finding(unlisted(data, view["repos"])):
+        out.append(f)
     out += [f for r in view["repos"] if (f := repo_finding(r))]
     packages = []
     for g in view["groups"]:

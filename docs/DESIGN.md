@@ -114,7 +114,7 @@ DaemonSight knows when it first appeared and when it cleared.
 | `pkg.lists_stale` | The package lists are over 3 days old (age is the newest list file, which apt dates by the repository's publish time). Names an unset `APT::Periodic::Update-Package-Lists`, the usual cause when apt-daily.timer runs but does nothing. When `pkg.auto_updates_off` also fires it points there for the fix instead of repeating it | Low |
 | `pkg.auto_updates_off` | Nothing installs updates on its own: apt, unattended-upgrades missing, switched off (`Unattended-Upgrade` is `0` or unset) or its `apt-daily-upgrade.timer` disabled; Fedora, `dnf5-plugin-automatic` missing, its timer not enabled, or `apply_updates` off. Not raised for `role = "workstation"` (desktops update through the software centre) or when the collector couldn't read the settings | Low |
 | `cve.package` | One per source package on the hub: a CVE an update fixes, or one on CISA's KEV list that has no fix yet. The severity is the worst of its CVEs by CISA BOD 26-04's Table 1 (see "Prioritisation"): 3 days is Critical, 14 days High, 60 days Medium, "fix on system upgrade" Low. Unfixed CVEs that aren't on KEV make no finding. | Critical, High, Medium or Low |
-| `github.alert`, `github.token`, `github.repo` | A repository's vulnerable packages, a refused token, a repository that can't be read (see "GitHub: Dependabot alerts") | Critical to Low; High; Medium |
+| `github.alert`, `github.token`, `github.token_expiry`, `github.repo`, `github.unlisted` | A repository's vulnerable packages, a refused token, one that expires soon, a repository that can't be read, repositories not on the list (see "GitHub: Dependabot alerts") | Critical to Low; High; High; Medium; Medium |
 | `cve.feed_stale` | A feed has had no successful fetch (a 200 or a 304) for over 3 days. Opened on every host with a package list | Low |
 | `os.lts` | A Debian release is past regular support and inside LTS, or an Ubuntu release is past standard support and inside ESM | Low; Medium within 180 days of the end of LTS or ESM |
 | `os.eol_soon` | A Fedora release is within 60 days of its EOL date | Low |
@@ -2580,12 +2580,14 @@ to say. One system of kind `github` holds one token and a list of repositories. 
 and `remote/github_rules.py` (the ranking and the findings).
 
 **What is read.** `GET /repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100` on `api.github.com`, once an hour, one repository after
-another [106]. Nothing else is asked: the client builds that path itself and refuses any other. Pages follow a cursor; only the cursor is taken
+another [106]. Then `GET /user/repos?affiliation=owner` [109], of which only the names are kept, without archived repositories and forks.
+Nothing else is asked: the client builds both paths itself and refuses any other. Pages follow a cursor; only the cursor is taken
 from GitHub's `Link` header, never the address in it. No redirect is followed, a page is capped at 8 MiB and a repository at 1,000 alerts,
 and the token is scrubbed from every message. Of each alert the hub keeps the number, package, manifest, scope, advisory ids, GitHub's
 severity, a one-line summary, the version range and the first fixed version.
 
-**The token** is a fine-grained personal access token with the repository permission "Dependabot alerts", read [107]. The form refuses a classic
+**The token** is a fine-grained personal access token for all of the owner's repositories, with the repository permission "Dependabot alerts", read
+[107]. The list of repositories needs only Metadata, read. The form refuses a classic
 token, which can't be limited to that. GitHub has no call that says what a token may do, so the hub can't check that it is allowed no more. It
 is stored like the other systems' keys.
 
@@ -2610,6 +2612,8 @@ being rebuilt, open findings and their rows keep the deadline they had.
 | `github.alert` | The worst alert of the package | One per repository and package with an open alert | The advisory ids |
 | `github.token` | High | GitHub refused the token, or its file is missing. At the first failed read | Constant |
 | `github.repo` | Medium | A repository's alerts are turned off, the token can't see it or may not read it (at once), or two reads in a row failed. Also when some of its alerts could not be read | The state |
+| `github.token_expiry` | High | From 14 days before the date GitHub gives in `GitHub-Authentication-Token-Expiration` [110]. The date is the finding's deadline, so messages remind again a day before | The date |
+| `github.unlisted` | Medium | The token can see repositories that are not on the system's list. One finding for all of them | Their names, so accepting it holds until the set changes |
 
 **A failure is never "no alerts".** A repository that can't be read keeps its last alerts and findings, and the page shows the reason and the
 age. One never read says "Not read", not 0. A rate limit stops the read until the time GitHub gives. GitHub out of reach raises
@@ -2628,7 +2632,8 @@ repository changes, not when the site running it does.
 for the fields used; the cursor's form; the 401 for a refused token, the 403 and its message for a repository with alerts off, and the 404. The
 parser and the ranking were run on 319 of those alerts.
 
-**Unverified.** A fine-grained token itself (the reads above used `gh`'s own); what one gets for a repository it does not include (documented as
+**Unverified.** A fine-grained token itself (the reads above used `gh`'s own); the format of the expiry header, which GitHub doesn't document (a
+value that can't be read is shown as it came and raises nothing); which repositories a token limited to chosen ones is shown; what one gets for a repository it does not include (documented as
 404 for a private one); the redirect of a renamed repository; the answer for an archived one ("Dependabot doesn't scan archived
 repositories" [108]); whether malware alerts come in this list.
 
@@ -3645,3 +3650,5 @@ The collector must stay light:
 106. GitHub REST API, "List Dependabot alerts for a repository" (parameters, cursor pages, nullable fields; versions 2022-11-28 and 2026-03-10), read 2026-12-29: https://docs.github.com/en/rest/dependabot/alerts ; requests one at a time and conditional requests: https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
 107. GitHub, fine-grained personal access tokens, read 2026-12-29: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token ; the permission: https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens ; the prefixes `github_pat_` and `ghp_`: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github
 108. GitHub, "About Dependabot alerts" ("Only advisories reviewed by GitHub trigger alerts"; "Dependabot doesn't scan archived repositories"), read 2026-12-29: https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts ; malware alerts: https://docs.github.com/en/code-security/concepts/supply-chain-security/malware-alerts
+109. GitHub REST API, "List repositories for the authenticated user", read 2026-12-29: https://docs.github.com/en/rest/repos/repos ; it needs the Metadata permission, read: https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens
+110. GitHub changelog, 2021-07-26, "Expiration options for personal access tokens" (the response header), read 2026-12-29: https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/

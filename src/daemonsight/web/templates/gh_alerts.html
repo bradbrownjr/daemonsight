@@ -18,6 +18,14 @@
   <form method="post" action="{{ base }}/repos" id="gh-exposure" class="m-0"></form>
   <div class="card-body">
     <p class="text-secondary mb-0">Say which repositories the internet can reach. It is stored in the hub, never sent to GitHub.</p>
+    {% if v.expiry %}<div class="mt-1{% if v.expiry.alert %} text-red{% endif %}">Token expires: {{ v.expiry.value }}{% if v.expiry.alert %} · {{ v.expiry.alert }}{% elif v.expiry.note %} ({{ v.expiry.note }}){% endif %}</div>{% endif %}
+    {% if v.unlisted %}
+    <details class="ds-howto mt-1"><summary class="subheader ds-howto-sum">{{ v.unlisted|length }} not on the list</summary>
+      <div class="mt-1">{{ v.unlisted|join(', ') }}</div>
+      <div class="mt-1">{{ status_badge(v.unlisted_status) if v.unlisted_status }} <a href="/remotes/{{ v.host.id }}/edit">Edit system</a> to add them.</div>
+    </details>
+    {% endif %}
+    {% if v.owned_error %}<div class="mt-1 text-red">Could not check for new repositories: {{ v.owned_error }}{% if v.owned_age %} Last checked {{ v.owned_age }}.{% endif %}</div>{% endif %}
   </div>
   <div class="table-responsive">
     <table class="table table-vcenter card-table ds-gh-table ds-gh-repos" data-table="gh-repos">
