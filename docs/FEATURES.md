@@ -56,6 +56,10 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
 - **Automatic updates.** The Packages page shows whether unattended-upgrades
   (apt) or dnf5-automatic (Fedora) will install security updates. A low finding
   says how to turn it on.
+- **Repositories that stop updating.** apt only warns when one repository fails,
+  and its daily job throws the warning away. The hub reports a repository whose
+  signing key has expired or that apt hasn't refreshed for 3 days while it
+  refreshed the others, and names the packages you have from it.
 - **CVE matching on the hub.** Hosts report which packages they have. The hub
   matches them against the Debian security tracker or Canonical's Ubuntu
   OVAL data and rates each CVE with the timelines of CISA BOD 26-04: whether
@@ -68,6 +72,10 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   only Ubuntu Pro's ESM archives carry is shown as "Fix needs Ubuntu Pro" and
   is not counted as one `apt upgrade` takes unless the host has Pro on. Hosts
   download nothing and run no scanner.
+- **Packages from other repositories.** A vendor's own package (Docker, NodeSource,
+  Caddy, a PPA) or a backport isn't covered by Debian's or Ubuntu's CVE data, so
+  it isn't compared with it. The Vulnerabilities page lists these as "Not checked", with
+  where each came from and any update waiting.
 
 ## Containers
 
@@ -113,6 +121,10 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   notifications with the date and text of every unread alert. Each container shows
   its CPU and memory, sampled for a few seconds every minute; the Overview lists
   the five busiest by CPU and by memory.
+- **Containers that disappear.** An Unraid update that fails after removing the old
+  container leaves nothing behind that says so. The hub remembers which containers
+  were running and reports one that has been gone for 15 minutes (High), with how to put
+  it back.
 - **Findings.** Full or hot disks, disk errors, a stopped array, an old parity
   check (with what it found, and when one was cancelled), unclean shutdowns
   (counted and dated), one finding for all container updates, a newer Unraid

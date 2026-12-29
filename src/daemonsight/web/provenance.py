@@ -144,6 +144,15 @@ def cve_packages(distro: str = "debian", release: str | None = None) -> dict:
                         *prioritisation()]}
 
 
+def cve_outside() -> dict:
+    return {"title": "Not checked",
+            "read": "The collector looks up each installed version in the package lists apt has downloaded (apt-get indextargets names "
+                    "them). A version that only another repository has, a backport, a package from another release and one that is newer "
+                    "than anything the distribution offers are listed here and not compared with its CVE data",
+            "entries": [cmd("Where a package came from (*** marks the installed version)", "apt-cache policy <package>"),
+                        cmd("The repositories this host uses", "apt-get indextargets --format '$(REPO_URI) $(ORIGIN) $(SUITE)' | sort -u")]}
+
+
 def cve_inventory(distro: str = "debian") -> dict:
     entries = [cmd("The list the collector reads",
                    "dpkg-query -W -f '${db:Status-Abbrev} ${source:Package} ${source:Version} ${Package} "
@@ -276,8 +285,11 @@ PACKAGES_PARTS = {
                 cmd("Why a reboot is needed", "cat /var/run/reboot-required.pkgs"),
                 cmd("Running kernel", "uname -r"), cmd("Installed kernels", "dpkg -l 'linux-image-*'"),
                 cmd("Services on old libraries", "sudo needrestart -b -r l")]),
-    "lists": ("Package lists", "The newest modification time of /var/lib/apt/lists/*InRelease",
+    "lists": ("Package lists", "The newest modification time of /var/lib/apt/lists/*InRelease. For each repository, the change time of its "
+              "own InRelease file, which apt renews at every refresh that works, and gpgv on that file with the repository's key",
               [cmd("Newest lists", "ls -lt /var/lib/apt/lists/*InRelease | head -3"),
+               cmd("When each repository was last refreshed", "ls -lc /var/lib/apt/lists/*InRelease"),
+               cmd("Each repository's key file", "apt-get indextargets --format '$(SITE) $(SIGNED_BY)' | sort -u"),
                cmd("apt's timers", "systemctl list-timers 'apt-daily*'")]),
     "auto": ("Automatic updates",
              "apt-config shell L APT::Periodic::Update-Package-Lists U APT::Periodic::Unattended-Upgrade, "

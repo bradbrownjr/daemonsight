@@ -73,7 +73,7 @@ STEP_TITLES = {
     "os-upgrade": "Upgrade the operating system",
 }
 STEP_OF = {
-    "pkg.lists_stale": "upgrade", "pkg.updates": "upgrade", "pkg.security_updates": "upgrade",
+    "pkg.lists_stale": "upgrade", "pkg.repo_stuck": "upgrade", "pkg.updates": "upgrade", "pkg.security_updates": "upgrade",
     "cve.package": "upgrade",
     "pkg.restart": "restart",
     "pkg.reboot": "reboot",
@@ -659,6 +659,51 @@ def pkg_lists_stale(snaps, cfg, ctx) -> list[Finding]:
                     fix=fix, basis="lists")]
 
 
+REPO_BEHIND_DAYS = 3
+
+
+def repo_state(repo: dict, newest: float | None, now: float) -> str:
+    """One apt repository: "expired" (its signing key has), "behind" (the others were refreshed days after it), "ok" or "unknown"."""
+    if repo.get("key_expired") and repo["key_expired"] <= now:
+        return "expired"
+    if repo.get("refreshed_at") is None or newest is None:
+        return "unknown"
+    return "behind" if newest - repo["refreshed_at"] > REPO_BEHIND_DAYS * 86400 else "ok"
+
+
+def newest_refresh(repos: list[dict]) -> float | None:
+    return max((r["refreshed_at"] for r in repos if r.get("refreshed_at")), default=None)
+
+
+def pkg_repo_stuck(snaps, cfg, ctx) -> list[Finding]:
+    """An apt repository whose updates no longer arrive while the others' do. `apt update` only warns, and the timer that runs it
+    throws the warning away."""
+    repos = (_data(snaps, "packages") or {}).get("repos") or []
+    newest = newest_refresh(repos)
+    out = []
+    for r in repos:
+        state = repo_state(r, newest, snaps["packages"].taken_at)
+        if state not in ("expired", "behind"):
+            continue
+        key = f"{r['name']} {r['suite']}".strip()
+        what = f"Installed from it: {_names(r['packages'])}. " if r.get("packages") else ""
+        if state == "expired":
+            day = date.fromtimestamp(r["key_expired"]).isoformat()
+            title = f"Updates from {r['name']} are blocked: its signing key expired on {day}"
+            detail = (f"{what}apt refuses what this repository publishes until this host has its current key, and new versions don't show on "
+                      "the Packages page. Get the key again from the vendor's install instructions, then run apt update.")
+            basis = f"expired:{int(r['key_expired'])}"
+        else:
+            day = date.fromtimestamp(r["refreshed_at"]).isoformat()
+            title = f"Updates from {r['name']} have stopped: apt last refreshed it on {day}"
+            detail = (f"{what}apt refreshed its other repositories on {date.fromtimestamp(newest).isoformat()}, so new versions from this one "
+                      "don't show on the Packages page. Its address or its signing key may have changed. Run apt update and read what it "
+                      "says about this repository.")
+            basis = "behind"
+        out.append(Finding("pkg.repo_stuck", key, "medium", title, detail, "/packages#lists", fix="sudo apt update", basis=basis))
+    return out
+
+
 # ---- OS support -------------------------------------------------------------
 
 SOON_DAYS = 180
@@ -730,7 +775,7 @@ RULES = [svc_failed, ctr_down, expose_docker_bypass, sys_disk, sys_memory, sourc
          expose_unexpected, expose_forward_all, firewall_default_accept, firewall_duplicates,
          route_upstream_down, route_upstream_failing, jail_uncovered,
          jail_log_missing, caddy_admin_tcp, pkg_security_updates, pkg_updates, pkg_reboot,
-         pkg_restart, pkg_lists_stale, pkg_auto_updates_off, os_lts, os_eol_soon, os_eol]
+         pkg_restart, pkg_lists_stale, pkg_repo_stuck, pkg_auto_updates_off, os_lts, os_eol_soon, os_eol]
 
 
 def evaluate(snaps: dict, cfg: Config, ctx: dict | None = None) -> list[Finding]:

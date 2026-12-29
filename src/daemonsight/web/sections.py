@@ -17,7 +17,7 @@ SECTIONS: dict[str, dict[str, list[tuple[str, str]]]] = {
         "images": [("image-list", "Images"), ("image-coverage", "What is checked")],
         "packages": [("security", "Security updates"), ("other", "Other updates"), ("held", "Held packages"),
                      ("reboot", "Reboot and restarts"), ("auto", "Automatic updates"), ("lists", "Package lists")],
-        "vulnerabilities": [("summary", "This host"), ("packages", "Packages"), ("feeds", "Data feeds")],
+        "vulnerabilities": [("summary", "This host"), ("packages", "Packages"), ("outside", "Not checked"), ("feeds", "Data feeds")],
         "fail2ban": [("jails", "Jails"), ("coverage", "Public services and their jails"), ("bans", "Banned now")],
         "report": [("steps", "Steps"), ("decide", "Decide"), ("all", "All findings"), ("accepted", "Accepted")],
     },

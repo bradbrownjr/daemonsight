@@ -18,6 +18,7 @@ apt:
   a package with no `[old]` part is new on the host. It needs no root and
   changes nothing. The collector never runs `apt update`; the host's own apt
   timers do, and the age of the package lists is reported instead.
+* Each repository's last refresh and signing key: see apt_repos.py.
 * `apt-mark showhold`, `dpkg-query` and `dpkg --compare-versions`.
 * `needrestart -b -r l`, if installed. `-b` is batch mode (nothing is
   restarted, output is machine-readable) and `-r l` is "list only"
@@ -41,7 +42,9 @@ import re
 import shutil
 import subprocess
 
-from . import Source, SourceUnavailable
+from ... import distro
+from . import Source, SourceUnavailable, apt_repos
+from .system import read_os_release
 
 TIMEOUT = 120
 ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
@@ -189,7 +192,7 @@ def apt_auto_on(auto: dict) -> bool:
 
 def collect_apt() -> dict:
     data: dict = {"available": True, "backend": "apt", "updates": [], "security_count": 0, "kept_back": [], "removals": 0,
-                  "held": [], "lists_age": None, "daily_timer": None,
+                  "held": [], "lists_age": None, "repos": [], "daily_timer": None,
                   "reboot": {"required": False, "pkgs": []}, "kernel": {"managed": False},
                   "needrestart": {"installed": False},
                   "unattended_upgrades": os.path.exists(UU_BINARY), "errors": {}}
@@ -246,6 +249,10 @@ def collect_apt() -> dict:
         auto["timer"] = timer_state("apt-daily-upgrade.timer")
         auto["on"] = apt_auto_on(auto)
 
+    def repos():
+        ident = distro.os_ident(read_os_release())
+        data["repos"] = apt_repos.scan(ident["os_id"], ident["version_codename"])["repos"]
+
     def reboot():
         data["reboot"] = read_reboot()
 
@@ -267,7 +274,7 @@ def collect_apt() -> dict:
             raise RuntimeError(f"needrestart exited {code}")
         data["needrestart"] = parse_needrestart(out)
 
-    for name, fn in (("updates", updates), ("held", held), ("lists", lists), ("reboot", reboot),
+    for name, fn in (("updates", updates), ("held", held), ("lists", lists), ("repos", repos), ("reboot", reboot),
                      ("kernel", kernel), ("needrestart", needrestart)):
         part(name, fn)
     return data

@@ -44,7 +44,7 @@ import time
 from .. import db, settings
 from ..config import Config
 from ..findings import Finding
-from . import crowdsec, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
+from . import container_watch, crowdsec, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
 from .client import Graph, Net, RemoteError, Rest
 
 log = logging.getLogger("daemonsight.remote")
@@ -363,7 +363,10 @@ async def poll_one(conn, cfg: Config, row, net: Net, now: float | None = None) -
                     continue
                 try:
                     reply = await graph.query(doc, require)
-                    results[source] = (True, None, unraid.parse(source, reply.data, reply.warnings))
+                    data = unraid.parse(source, reply.data, reply.warnings)
+                    if source == "unraid_docker":
+                        data["known"] = container_watch.remember(prev.data if prev else None, prev.taken_at if prev else None, data, now)
+                    results[source] = (True, None, data)
                 except RemoteError as exc:
                     if exc.kind in ("auth", "tls", "key"):
                         raise

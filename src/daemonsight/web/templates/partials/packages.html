@@ -134,6 +134,23 @@
     {% if v.timer %}{{ 'dnf5-makecache.timer' if v.backend == 'dnf' else 'apt-daily.timer' }} is {{ v.timer }}.{% endif %}
     DaemonSight never runs {{ 'dnf makecache' if v.backend == 'dnf' else 'apt update' }}; the host's timer does. Checked {{ v.checked }}.
   </div>
+  {% if v.repos %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table" data-table="repos">
+      <thead><tr><th data-sort="text">Repository</th><th data-sort="text">Other packages installed from it</th><th data-sort="num">Last refreshed</th><th data-sort="text">State</th></tr></thead>
+      <tbody>
+        {% for r in v.repos %}
+        <tr>
+          <td data-label="Repository"><strong>{{ r.name }}</strong><div class="text-secondary small">{{ r.suite }}</div></td>
+          <td class="small" data-label="Other packages">{{ r.packages|join(', ') or '—' }}</td>
+          <td data-label="Last refreshed" data-v="{{ r.refreshed_v }}">{{ r.refreshed }}</td>
+          <td data-label="State"><span class="badge {{ r.badge }}">{{ r.state }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
   {% for part, msg in v.errors.items() %}<div class="card-body text-red">Could not read {{ part }}: {{ msg }}</div>{% endfor %}
 </section>
 {% endif %}
