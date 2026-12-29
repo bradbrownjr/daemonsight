@@ -290,3 +290,12 @@ def test_the_page_lists_what_bans_the_bouncers_and_both_kinds_of_bans(host, seed
     db.put_snapshot(conn, hid, "crowdsec", time.time(), True, None, {"checked": [], "bans": [], "blocked": [], "allowlists": None, "error": None, "fails": 0})
     assert "too old to read" in c.get("/fail2ban").text                     # a collector from before this
     conn.close()
+
+
+def test_times_with_nine_decimals_are_read():
+    """As a live CrowdSec 1.8.3 prints them (read 2026-12-29), and "never" as null."""
+    row = {"name": "cs-firewall-bouncer-1", "revoked": False, "ip_address": "127.0.0.1", "type": "crowdsec-firewall-bouncer",
+           "version": "v0.0.38-debian-pragmatic-amd64-a09363eebbd5ba90e8aea205728bf26194d11bf2", "last_pull": "2026-12-29T18:34:30.886970622Z",
+           "auth_type": "api-key", "os": "debian/12.15", "auto_created": False}
+    (b, never) = cs.parse_bouncers(json.dumps([row, {**row, "last_pull": None}]))
+    assert int(b["last_pull"]) == 1798569270 and cs.enforces(b, 1798569300) and never["last_pull"] is None

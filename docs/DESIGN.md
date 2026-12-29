@@ -2488,8 +2488,7 @@ Not verified: `cscli`'s JSON from a live install; bouncers other than the nftabl
 - **Bans.** `cscli decisions list` without `--all`: this CrowdSec's own bans, up to 1,000 alerts, every five minutes. The shared blocklist
   isn't listed, and the page says so.
 
-Read from source at CrowdSec v1.8.3 and from https://docs.crowdsec.net/u/bouncers/nginx on 2026-12-29. Not verified: a live stop of either service,
-and `cscli bouncers list` output from a live install.
+Read from source at CrowdSec v1.8.3 and from https://docs.crowdsec.net/u/bouncers/nginx on 2026-12-29. The bouncer list was checked against the output of a live CrowdSec 1.8.3. Not verified: a live stop of either service.
 
 ### CrowdSec bans on an OPNsense firewall
 
