@@ -123,7 +123,7 @@ def _fix(g: dict, f: dict | None, cve_data: str) -> dict:
     if w is None:
         return {"text": "Waiting for CVE data", "badge": None, "v": 100_000}
     badge = FIX_BADGE.get(g["severity"], "bg-secondary-lt")
-    if any(i["malware"] for i in g["ready"]):
+    if g["malware"]:
         return {"text": "Remove now", "badge": badge, "v": 0}
     if g["days"] is not None:
         return {"text": f"{g['days']} days", "badge": badge, "v": g["days"]}
@@ -179,7 +179,7 @@ def _repo_row(r: dict, refused, finding: dict | None) -> dict:
         reason = r["error"] if r["state"] != github.OK else None
     notes = []
     if r["skipped"]:
-        notes.append(f"{r['skipped']} more could not be read")
+        notes.append(f"{r['skipped']} could not be read")
     if r["truncated"]:
         notes.append("only the newest are read")
     return {"anchor": row_anchor, "name": r["name"], "url": _repo_url(r["name"]),
@@ -203,7 +203,7 @@ def alerts(conn, cfg: Config) -> dict:
 
     groups = []
     for g in view["groups"]:
-        f = findings.get(("github.alert", g["key"][:300]))
+        f = findings.get(("github.alert", github_rules.finding_key(g)))
         r = repos[g["repo"]]
         all_dev = all(i["scope"] == "development" for i in g["items"])
         groups.append({
@@ -211,16 +211,17 @@ def alerts(conn, cfg: Config) -> dict:
             "repo": g["repo"], "repo_anchor": anchor("repo", g["repo"]), "repo_url": _repo_url(g["repo"]),
             "stale": fmt_ago(r["read_at"]) if refused or r["state"] != github.OK else None,
             "count": raw[(g["repo"], g["ecosystem"], g["package"])], "kev": bool(g["kev"]),
-            "malware": any(i["malware"] for i in g["items"]), "fix": _fix(g, f, view["cve_data"]),
+            "malware": bool(g["malware"]), "fix": _fix(g, f, view["cve_data"]),
             "fixed": g["fixed"] or ("See each alert" if any(v for i in g["items"] for _r, v in i["fixes"]) else "No fix yet"),
             "status": status_of(False, f) if f else None,
             "advisories": _plural(len(g["items"]), "advisory", "advisories"),
             "items": [_item(i, all_dev) for i in g["items"][:ITEMS_SHOWN]], "more": max(0, len(g["items"]) - ITEMS_SHOWN),
             "src": {**prov.github_package(g, _repo_url(g["repo"]), view["cve_data"]), "finding": f, "anchor": g["anchor"]}})
 
-    token = findings.get(("github.token", "token")) or findings.get(("github.token_expiry", "token"))
+    by_rule = {f["rule"]: f for f in held + active}
+    token = by_rule.get("github.token") or by_rule.get("github.token_expiry")
     owned = data.get("owned") or {}
-    missing = findings.get(("github.unlisted", "repositories"))
+    missing = by_rule.get("github.unlisted")
     return {
         "host": views._host(cfg, snaps), "groups": groups, "empty": _empty(view["repos"], refused),
         "cve_data": view["cve_data"], "directive": priority.current().name,

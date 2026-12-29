@@ -169,7 +169,7 @@ def test_alerts_that_could_not_be_parsed_are_not_reported_as_none(cfg, conn, fak
     seed(cfg, conn, fake)
     page = browser(cfg, fake).get("/h/github/alerts").text
     assert "No readable alerts" in page and "1 alert could not be read" in page
-    assert "1 more could not be read" in cell(row(page, anchor("repo", WEB)), "Open alerts")
+    assert "1 could not be read" in cell(row(page, anchor("repo", WEB)), "Open alerts")
 
 
 def test_a_system_never_read_shows_no_zero(cfg, conn, fake):
@@ -422,3 +422,28 @@ def test_the_token_is_in_no_page_log_or_event(cfg, conn, fake, caplog):
     assert TOKEN not in seen and TOKEN[:24] not in seen
     assert "Authorization: Bearer $TOKEN" in htmllib.unescape(c.get("/h/github/alerts").text)
     assert github.DOCS_URL in c.get("/h/github/alerts").text
+
+
+def test_a_key_typed_for_one_kind_is_not_used_for_another(cfg, conn, fake):
+    c = browser(cfg, fake)
+    tested = c.post("/remotes/new", data={"kind": "github", "name": "github", "repos": WEB, "key": TOKEN, "action": "test"}).text
+    held = re.search(r'name="pending" value="([^"]+)"', tested).group(1)
+    sent = len(fake.requests)
+    for kind in ("unraid", "unifi", "opnsense"):               # the fake fails on a request to another address
+        page = c.post("/remotes/new", data={"kind": kind, "name": "x", "url": "https://other.example", "pending": held, "action": "test"}).text
+        assert "enter" in page and len(fake.requests) == sent
+    other = c.post("/remotes/new", data={"kind": "unifi", "name": "x", "url": "not an address", "key": "k" * 40, "action": "test"}).text
+    held = re.search(r'name="pending" value="([^"]+)"', other).group(1)
+    page = c.post("/remotes/new", data={"kind": "github", "name": "github", "repos": WEB, "pending": held, "action": "test"}).text
+    assert "Token: enter the token." in page and len(fake.requests) == sent
+
+
+def test_a_repository_typed_in_another_case_keeps_its_alerts(cfg, conn, fake):
+    seed(cfg, conn, fake)
+    ids = {r["id"] for r in conn.execute("SELECT id FROM findings WHERE rule = 'github.alert' AND resolved_at IS NULL")}
+    c = browser(cfg, fake)
+    data = {"kind": "github", "name": "github", "repos": f"{WEB.upper()}\n{API}", "enabled": "1", "action": "save"}
+    assert ids and c.post("/remotes/github/edit", data=data).status_code == 303
+    asyncio.run(poll.run_once(conn, cfg, Net(transport=fake), time.time()))
+    assert [r["repo"] for r in store.repos(store.get(conn, "github"))] == [WEB, API]
+    assert ids == {r["id"] for r in conn.execute("SELECT id FROM findings WHERE rule = 'github.alert' AND resolved_at IS NULL")}

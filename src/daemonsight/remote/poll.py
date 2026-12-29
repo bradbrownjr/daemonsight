@@ -51,6 +51,7 @@ log = logging.getLogger("daemonsight.remote")
 UNREACHABLE_AFTER_INTERVALS = 3
 UNREACHABLE_MIN_SECONDS = 180
 MAX_PARALLEL = 4
+SLOW_KINDS = ("github",)       # many requests one after another: read beside the others, so that these keep their interval
 RULE_PREFIX = {"unraid": ("unraid.", "docker."), "opnsense": ("opnsense.", "crowdsec."), "unifi": ("unifi.",),
                "github": ("github.",)}
 
@@ -549,8 +550,15 @@ async def poll_github(conn, cfg: Config, row, net: Net, now: float) -> None:
         return
     if data is not None:
         # A repository edited in or out while the read ran is left to the next one, which the edit already asked for.
-        _put_source(conn, host, github.SNAPSHOT, now, True, None, data)
-        _record_success(conn, current, now, None, cfg)
+        states = [e["state"] for e in data["repos"].values()]
+        if states and all(s == github.ERROR for s in states):       # GitHub gave errors only: nothing was read
+            error = next(iter(data["repos"].values()))["error"]
+            _put_source(conn, host, github.SNAPSHOT, now, False, error, data)
+            _record_failure(conn, current, now, error)
+            reconcile(conn, host, "github", now, cfg)
+        else:
+            _put_source(conn, host, github.SNAPSHOT, now, True, None, data)
+            _record_success(conn, current, now, None, cfg)
         if current["repos"] != row["repos"]:
             conn.execute("UPDATE remotes SET last_poll=NULL WHERE id=?", (host,))
         return
@@ -562,11 +570,12 @@ async def poll_github(conn, cfg: Config, row, net: Net, now: float) -> None:
     reconcile(conn, host, "github", now, cfg)
 
 
-async def run_once(conn, cfg: Config, net: Net, now: float | None = None) -> int:
-    """Poll every enabled system that is due. Returns how many were polled."""
+async def run_once(conn, cfg: Config, net: Net, now: float | None = None, slow: bool | None = None) -> int:
+    """Poll every enabled system that is due. Returns how many were polled. `slow` True: only the kinds that take long (`SLOW_KINDS`), False:
+    only the others, None: all."""
     now = time.time() if now is None else now
     todo = [r for r in store.all_rows(conn)
-            if r["enabled"] and (r["last_poll"] is None or now - r["last_poll"] >= r["interval"] - 1)]
+            if r["enabled"] and (slow is None or slow == (r["kind"] in SLOW_KINDS)) and (r["last_poll"] is None or now - r["last_poll"] >= r["interval"] - 1)]
     sem = asyncio.Semaphore(MAX_PARALLEL)
 
     async def one(row):
@@ -580,12 +589,25 @@ async def run_once(conn, cfg: Config, net: Net, now: float | None = None) -> int
 async def loop(cfg: Config, conn, net: Net | None = None) -> None:
     net = net or Net()
     await asyncio.sleep(3)     # let the web server finish starting
-    while True:
+    slow: asyncio.Task | None = None
+
+    async def read_slow() -> None:
         try:
-            # Read the settings afresh: switching reading on or off applies on this pass.
-            if settings.effective(cfg, conn).remote.enabled:
-                await release.refresh(conn, net)       # once a day, public page, nothing about the server is sent
-                await run_once(conn, cfg, net)
+            await run_once(conn, cfg, net, slow=True)
         except Exception:
             log.exception("Remote chore failed")
-        await asyncio.sleep(5)
+    try:
+        while True:
+            try:
+                # Read the settings afresh: switching reading on or off applies on this pass.
+                if settings.effective(cfg, conn).remote.enabled:
+                    await release.refresh(conn, net)       # once a day, public page, nothing about the server is sent
+                    if slow is None or slow.done():
+                        slow = asyncio.create_task(read_slow())
+                    await run_once(conn, cfg, net, slow=False)
+            except Exception:
+                log.exception("Remote chore failed")
+            await asyncio.sleep(5)
+    finally:
+        if slow is not None:
+            slow.cancel()

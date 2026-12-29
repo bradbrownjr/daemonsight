@@ -139,11 +139,11 @@ def path_for(repo: str, cursor: str | None = None) -> str:
 def next_cursor(link: str | None) -> str | None:
     """The `after` cursor of the `rel="next"` entry of a Link header, or None when there is no next page. A next page whose cursor
     can't be read raises: stopping there would drop alerts without saying so."""
-    for part in (link or "").split(","):
-        m = re.fullmatch(r'\s*<([^<>]*)>\s*;\s*rel="next"\s*', part)
-        if not m:
+    for url, params in re.findall(r"<([^<>]*)>([^<]*)", link or ""):     # RFC 8288: other parameters may come with rel, in any order
+        rel = re.search(r""";\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,"]+))""", params, re.I)
+        if not rel or "next" not in (rel[1] or rel[2] or "").lower().split():
             continue
-        got = parse_qs(urlsplit(m.group(1)).query).get("after", [""])[0]
+        got = parse_qs(urlsplit(url).query).get("after", [""])[0]
         if not CURSOR_RE.match(got):
             raise RemoteError("http", "GitHub's answer has a next page this version can't ask for.")
         return got
@@ -152,13 +152,14 @@ def next_cursor(link: str | None) -> str | None:
 
 class Api:
     """GitHub's REST API, two GETs. `alerts` and `owned` build the only paths there are, and `_get` refuses any other. No redirect is
-    followed (the token would go to the new address), a reply is capped, and the token is scrubbed from every message. `expires` is what
-    the last reply said about the token's expiry (`parse_expiry`)."""
+    followed (the token would go to the new address), a reply is capped, the token is scrubbed from every message, and a reply that has the
+    token in it is refused. `expires` is what the replies said about the token's expiry (`parse_expiry`), `answered` whether one was a 200."""
 
     def __init__(self, token: str, http: httpx.AsyncClient):
         self._token = token
         self._http = http
         self.expires: dict | None = None
+        self.answered = False
         self._headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
                          "X-GitHub-Api-Version": API_VERSION, "User-Agent": USER_AGENT}
 
@@ -179,9 +180,10 @@ class Api:
             return rows, next_cursor(headers.get("link"))
         raise self._error(status, headers, body, now)
 
-    async def owned(self, now: float) -> list[str]:
+    async def owned(self, now: float) -> tuple[list[str], bool]:
         """The full names of the repositories the token's owner has and this token can see, archived ones and forks left out (Dependabot
-        doesn't scan the first, and a fork's flaws are its source's). RemoteError as for `alerts`."""
+        doesn't scan the first, and a fork's flaws are its source's), and whether that is all of them. RemoteError as for `alerts`, also
+        for a repository that can't be read: a shorter list would pass for a complete one."""
         names: set[str] = set()
         for page in range(1, PAGES_MAX + 1):
             status, headers, body = await self._get(f"/user/repos?affiliation=owner&per_page={PER_PAGE}&page={page}")
@@ -195,11 +197,13 @@ class Api:
                 raise RemoteError("http", "GitHub's answer was not a list of repositories.")
             for r in map(_dict, rows):
                 name = r.get("full_name")
-                if isinstance(name, str) and REPO_RE.match(name) and not r.get("archived") and not r.get("fork"):
+                if not isinstance(name, str) or not REPO_RE.match(name):
+                    raise RemoteError("http", "GitHub's list has a repository this version can't read.")
+                if not r.get("archived") and not r.get("fork"):
                     names.add(name)
             if len(rows) < PER_PAGE:
-                break
-        return sorted(names, key=str.casefold)
+                return sorted(names, key=str.casefold), True
+        return sorted(names, key=str.casefold), False
 
     def _error(self, status: int, headers: httpx.Headers, body: bytes, now: float) -> RemoteError:
         """What a reply other than 200 means."""
@@ -227,12 +231,15 @@ class Api:
             raise ValueError("only the Dependabot alerts and the list of repositories may be requested")
         try:
             async with self._http.stream("GET", BASE + path, headers=self._headers, follow_redirects=False) as r:
-                self.expires = parse_expiry(r.headers.get(EXPIRY_HEADER))
                 body = bytearray()
                 async for chunk in r.aiter_bytes():
                     body += chunk
                     if len(body) > MAX_BYTES:
                         raise RemoteError("http", "GitHub's answer was larger than 8 MiB; ignored.")
+                if r.status_code == 200 and (self._token.encode() in body or any(self._token in v for v in r.headers.values())):
+                    raise RemoteError("http", "GitHub's answer had the token in it; ignored.")
+                self.expires = parse_expiry(scrub(r.headers.get(EXPIRY_HEADER) or "", self._token)) or self.expires
+                self.answered = self.answered or r.status_code == 200
                 return r.status_code, r.headers, bytes(body)
         except httpx.TimeoutException:
             raise RemoteError("unreachable", "GitHub did not answer in time.") from None
@@ -283,7 +290,9 @@ def parse_alert(a) -> dict | None:
 # --- reading ------------------------------------------------------------------------------------------------------------------
 
 async def read_repo(api: Api, repo: str, prev: dict | None, now: float) -> dict:
-    """Every open alert of one repository. `seen` on an alert is when the hub first saw it."""
+    """Every open alert of one repository. `seen` on an alert is when the hub first saw it. An alert that was known and is not readable in
+    this answer keeps its last reading: dropping it would close its finding. The same goes for all that are not in an answer that is cut
+    short, or that has an alert without a number, since any of them may be the one missing."""
     rows, cursor, truncated = [], None, False
     for n in range(PAGES_MAX):
         page, nxt = await api.alerts(repo, now, cursor)
@@ -294,17 +303,20 @@ async def read_repo(api: Api, repo: str, prev: dict | None, now: float) -> dict:
             truncated = True
             break
         cursor = nxt
-    seen = {a["number"]: a.get("seen") for a in (prev or {}).get("alerts", [])}
-    alerts, skipped = {}, 0
+    known = {a["number"]: a for a in (prev or {}).get("alerts", [])}
+    alerts, skipped, unread = {}, 0, set(known) if truncated else set()
     for r in rows:
         if _dict(r).get("state") not in (None, "open"):
             continue
         a = parse_alert(r)
         if a is None:
             skipped += 1
+            number = _dict(r).get("number")
+            unread |= {number} if isinstance(number, int) and not isinstance(number, bool) else set(known)
             continue
-        a["seen"] = seen.get(a["number"]) or now
+        a["seen"] = known.get(a["number"], {}).get("seen") or now
         alerts[a["number"]] = a
+    alerts = {**{n: known[n] for n in unread if n in known}, **alerts}
     return {"state": OK, "error": None, "read_at": now, "tried_at": now, "fails": 0, "truncated": truncated, "skipped": skipped,
             "alerts": [alerts[n] for n in sorted(alerts)]}
 
@@ -318,8 +330,10 @@ def failed(prev: dict | None, state: str, error: str, now: float) -> dict:
 
 async def read_all(api: Api, repos: list[str], old: dict | None, now: float) -> dict:
     """The snapshot: {"repos": {name: entry}, "until", "refused", "expires", "owned"}. "expires" is `parse_expiry`'s; "owned" is {"names",
-    "read_at", "error"}: every repository the token can see, or the last good list with the reason a new one could not be had. A refused token or certificate, and a GitHub that can't be reached
-    at all, end the read (RemoteError). A pause GitHub asks for ends it too, but keeps what was read: the repositories left are marked."""
+    "read_at", "error", "new", "new_at"}: every repository the token can see, or the last good list with the reason a new one could not be
+    had, and which of them last appeared without being on `repos`, and when. A refused token or certificate, and a GitHub that can't be
+    reached at all, end the read (RemoteError). A pause GitHub asks for ends it too, but keeps what was read: the repositories left are
+    marked."""
     before = _dict(_dict(old).get("repos"))
     out: dict[str, dict] = {}
     until, stop = None, None
@@ -342,15 +356,24 @@ async def read_all(api: Api, repos: list[str], old: dict | None, now: float) -> 
             out[repo] = failed(prev, state, exc.message, now)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             out[repo] = failed(prev, ERROR, f"Unexpected answer: {type(exc).__name__}", now)
-    owned = {"names": [], "read_at": None, **_dict(_dict(old).get("owned")), "error": None}
+    owned = {"names": [], "read_at": None, "new": [], "new_at": None, **_dict(_dict(old).get("owned")), "error": None}
     try:
         if stop is not None:
             raise RemoteError(*stop)
-        owned = {"names": await api.owned(now), "read_at": now, "error": None}
+        names, whole = await api.owned(now)
+        if owned["read_at"]:
+            have = {n.casefold() for n in (*owned["names"], *repos)}
+            if fresh := [n for n in names if n.casefold() not in have]:
+                owned.update(new=fresh, new_at=now)
+        owned.update(names=names, read_at=now, error=None if whole else f"Only the first {PAGES_MAX * PER_PAGE} repositories are read.")
     except RemoteError as exc:
+        if exc.kind == "auth":
+            raise
         until = exc.until if isinstance(exc, Limited) else until
         owned["error"] = "GitHub won't let this token list repositories (HTTP 403)." if exc.kind == FORBIDDEN else exc.message
-    return {"repos": out, "until": until, "refused": None, "expires": api.expires, "owned": owned}
+    # A token without an expiry date sends no header; an answer that never came says nothing about the date known before.
+    expires = api.expires if api.expires or api.answered else _dict(old).get("expires")
+    return {"repos": out, "until": until, "refused": None, "expires": expires, "owned": owned}
 
 
 # --- test connection -----------------------------------------------------------------------------------------------------------

@@ -531,7 +531,7 @@ def alert_note(findings, now=T0, sections=None):
     rows = []
     for f in findings:
         rows.append({"kind": "opened", "severity": f.severity, "title": f.title, "host": "web1", "link": f.link,
-                     "deadline_ts": now + 3 * DAY if f.deadline_days else None, "prev_severity": None})
+                     "deadline_ts": now + 3 * DAY if f.deadline_days else None, "prev_severity": None, "rule": f.rule})
     return engine.build_alert_note(rows, {"mode": "immediate"}, HUB, now, NY)
 
 

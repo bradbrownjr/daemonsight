@@ -48,7 +48,10 @@ HEAD_WORDS = {"deadline_passed": "past deadline", "deadline_soon": "due soon", "
               "resolved": "resolved"}
 
 
-KEV_MARK = "(CISA KEV)"           # in the title of a finding whose CVE is on CISA's exploited list (cve/match.py, remote/github_rules.py)
+# How the title of a CVE finding says that a CVE is on CISA's exploited list (cve/match.py and remote/github_rules.py; remote/docker_images.py
+# and remote/opnsense_cves.py), and the rules whose titles are read for it: other titles can hold text from the outside.
+KEV_MARKS = ("(CISA KEV)", " known exploited")
+KEV_RULES = ("cve.", "github.alert", "docker.image_cves", "opnsense.updates")
 
 
 def rank(sev: str) -> int:
@@ -236,13 +239,17 @@ def footer(hub_url: str | None) -> str:
 def _item(r, hub_url: str | None, now: float, tz: tzinfo) -> render.Item:
     return render.Item(r["severity"], r["title"], r["host"], render.finding_url(hub_url, r["host"], r["link"]),
                        deadline_text(r["deadline_ts"], now, tz, r["kind"] == "deadline_passed") if r["kind"] != "resolved" else None,
-                       r["prev_severity"])
+                       r["prev_severity"], exploited(r["rule"], r["title"]))
+
+
+def exploited(rule: str, title: str) -> bool:
+    return rule.startswith(KEV_RULES) and any(m in title for m in KEV_MARKS)
 
 
 def _order(i: render.Item) -> tuple:
     """Exploited flaws first whatever their severity, then worst severity first: a long message is cut at the end ("and N more"), and a
-    known-exploited flaw must not be in the part that is cut. Every CVE finding's title says it with `KEV_MARK`."""
-    return (KEV_MARK not in i.title, rank(i.severity))
+    known-exploited flaw must not be in the part that is cut."""
+    return (not i.exploited, rank(i.severity))
 
 
 def _head(counts: dict[str, int]) -> str:
@@ -283,7 +290,7 @@ def build_digest_note(conn, ch: dict, info: dict, hub_url: str | None, tz: tzinf
         dl = deadline_of(f)
         if dl is not None and dl < until:
             overdue.append(render.Item(f["severity"], f["title"], f["host"], render.finding_url(hub_url, f["host"], f["link"]),
-                                       deadline_text(dl, now, tz, True)))
+                                       deadline_text(dl, now, tz, True), exploited=exploited(f["rule"], f["title"])))
     overdue.sort(key=lambda i: (*_order(i), i.title))
     secs, tally = [], {}
     if overdue:

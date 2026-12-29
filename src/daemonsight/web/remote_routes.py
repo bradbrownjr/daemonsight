@@ -29,29 +29,30 @@ PENDING_MAX = 20
 
 
 class Pending:
-    """Keys typed into a form and not yet saved, in memory only."""
+    """Keys typed into a form and not yet saved, in memory only. A key is given back only for the kind of system it was typed for, so a
+    form can't send one kind's key to another kind's server."""
 
     def __init__(self):
-        self._items: dict[str, tuple[float, str]] = {}
+        self._items: dict[str, tuple[float, str, str]] = {}
 
     def _sweep(self) -> None:
         now = time.monotonic()
-        for k in [k for k, (exp, _v) in self._items.items() if exp < now]:
+        for k in [k for k, (exp, _v, _kind) in self._items.items() if exp < now]:
             del self._items[k]
 
-    def put(self, key: str, token: str | None = None) -> str:
+    def put(self, key: str, token: str | None = None, kind: str = "") -> str:
         self._sweep()
         if token not in self._items:
             while len(self._items) >= PENDING_MAX:
                 self._items.pop(next(iter(self._items)))
             token = secrets.token_urlsafe(16)
-        self._items[token] = (time.monotonic() + PENDING_SECONDS, key)
+        self._items[token] = (time.monotonic() + PENDING_SECONDS, key, kind)
         return token
 
-    def get(self, token: str | None) -> str | None:
+    def get(self, token: str | None, kind: str = "") -> str | None:
         self._sweep()
         item = self._items.get(token or "")
-        return item[1] if item else None
+        return item[1] if item and item[2] == kind else None
 
     def drop(self, token: str | None) -> None:
         self._items.pop(token or "", None)
@@ -244,7 +245,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             except ValueError as exc:
                 problems.append(str(exc) if not two else f"{exc} Enter the key and the secret from the downloaded file, both.")
         else:
-            held = pending.get(form["pending"])
+            held = pending.get(form["pending"], kind)
             if held is not None:
                 key, secret = (held.split(" ", 1) + [None])[:2] if two else (held, None)
                 key_new = True
@@ -257,10 +258,11 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 key, secret = None, None
                 problems.append("API key and secret: enter both." if two else "Token: enter the token." if gh else "API key: enter the key.")
         if key is not None and key_new:
-            form["pending"] = pending.put(f"{key} {secret}" if two else key, form["pending"] or None)
-        # Each repository keeps the answer it has to "can the internet reach it"; a new one counts as reachable.
-        before = {r["repo"].casefold(): r["exposed"] for r in store.repos(existing)}
-        chosen = [{"repo": r, "exposed": before.get(r.casefold(), True)} for r in repos] if gh else None
+            form["pending"] = pending.put(f"{key} {secret}" if two else key, form["pending"] or None, kind)
+        # Each repository keeps the answer it has to "can the internet reach it"; a new one counts as reachable. One already on the list
+        # keeps its spelling too (GitHub ignores case): its alerts and findings are stored under it.
+        before = {r["repo"].casefold(): r for r in store.repos(existing)}
+        chosen = [before.get(r.casefold(), {"repo": r, "exposed": True}) for r in repos] if gh else None
         disabling = existing is not None and not form["enabled"]
         if problems or url is None or key is None:
             return ctx, None

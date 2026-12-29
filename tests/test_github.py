@@ -91,7 +91,7 @@ def test_the_client_can_ask_for_nothing_but_the_alerts_and_the_repository_names(
                  "/repos/a/b/dependabot/alerts?state=open&per_page=100&after=x&state=all", "/repos/a/b/dependabot/alerts?state=open&per_page=100#x"):
         with pytest.raises(ValueError):
             asyncio.run(api._get(path))
-    assert [m for m in dir(api) if not m.startswith("_")] == ["aclose", "alerts", "expires", "owned"]
+    assert [m for m in dir(api) if not m.startswith("_")] == ["aclose", "alerts", "answered", "expires", "owned"]
 
 
 # --- the token's expiry and repositories not on the list -----------------------------------------------------------------------------
@@ -154,10 +154,10 @@ def row_of(name, **kw):
     return {"full_name": name, "archived": False, "fork": False, "private": True, "description": "secret plans", **kw}
 
 
-def test_a_repository_not_on_the_list_is_one_finding_that_returns_when_the_set_changes(cfg, conn):
+def test_a_repository_not_on_the_list_is_one_finding_and_a_new_one_opens_another(cfg, conn):
     fake = FakeGitHub({WEB: []})
     fake.owned = [row_of("Example-Org/Website"), row_of("example-org/new-app"), row_of("example-org/old", archived=True),
-                  row_of("example-org/copy", fork=True), row_of("../etc"), "junk"]
+                  row_of("example-org/copy", fork=True)]
     add(cfg, conn)
     data = read(cfg, conn, fake)
     assert data["owned"]["names"] == ["example-org/new-app", "Example-Org/Website"] and "secret plans" not in json.dumps(data)
@@ -166,10 +166,92 @@ def test_a_repository_not_on_the_list_is_one_finding_that_returns_when_the_set_c
     fake.owned.append(row_of("example-org/newer"))
     read(cfg, conn, fake, NOW + 3600)
     (g,) = findings(conn, "github.unlisted")
-    assert g["title"].startswith("2 of your") and g["basis"] != f["basis"]
+    assert g["title"] == "New repository, not checked for vulnerable packages: newer" and g["id"] != f["id"] and "new-app" in g["detail"]
+    read(cfg, conn, fake, NOW + 7200)
+    store.set_repos(conn, "github", [{"repo": r, "exposed": True} for r in (WEB, "example-org/newer")])
+    poll.reconcile(conn, "github", "github", NOW + 7300, cfg)
+    (h,) = findings(conn, "github.unlisted")
+    assert h["id"] == g["id"] and h["title"].startswith("new-app is not checked")          # fewer is no news
     store.set_repos(conn, "github", [{"repo": r, "exposed": True} for r in (WEB, "example-org/new-app", "example-org/newer")])
     poll.reconcile(conn, "github", "github", NOW + 3700, cfg)
     assert not findings(conn, "github.unlisted")
+
+
+def test_a_new_repository_is_a_message_even_after_the_finding_was_accepted(cfg, conn):
+    from daemonsight.notify import engine
+    conn.execute("INSERT INTO notify_channels (name, kind, severities, created_at) VALUES ('Ops', 'discord', '[\"medium\"]', ?)", (NOW - 60,))
+    fake = FakeGitHub({WEB: []})
+    fake.owned = [row_of(WEB), row_of("example-org/new-app")]
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    engine.scan(conn, NOW + 1)
+    f = findings(conn, "github.unlisted")[0]
+    db.accept_finding(conn, "github", f["rule"], f["key"], "not needed", "admin", NOW + 2)
+    engine.scan(conn, NOW + 3)
+    fake.owned.append(row_of("example-org/newer"))
+    read(cfg, conn, fake, NOW + 3600)
+    engine.scan(conn, NOW + 3601)
+    titles = [r["title"] for r in conn.execute("SELECT title FROM notify_events WHERE kind = 'opened' ORDER BY id")]
+    assert titles == ["new-app is not checked for vulnerable packages", "New repository, not checked for vulnerable packages: newer"]
+
+
+def test_a_repository_added_on_github_and_to_the_list_is_no_news(cfg, conn):
+    fake = FakeGitHub({WEB: [], API: []})
+    fake.owned = [row_of(WEB), row_of("example-org/other")]
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    (f,) = findings(conn, "github.unlisted")
+    fake.owned.append(row_of(API))
+    store.set_repos(conn, "github", [{"repo": r, "exposed": True} for r in (WEB, API)])
+    read(cfg, conn, fake, NOW + 3600)
+    assert findings(conn, "github.unlisted")[0]["id"] == f["id"]
+
+
+def test_a_list_of_repositories_that_is_not_whole_is_said(cfg, conn, monkeypatch):
+    monkeypatch.setattr(github, "PAGES_MAX", 2)
+    fake = FakeGitHub({WEB: []})
+    fake.owned = [row_of(f"example-org/r{i:03d}") for i in range(230)]
+    add(cfg, conn)
+    owned = read(cfg, conn, fake)["owned"]
+    assert len(owned["names"]) == 200 and "Only the first 200" in owned["error"]
+    fake.owned = [row_of(WEB), "junk"]
+    owned = read(cfg, conn, fake, NOW + 3600)["owned"]
+    assert len(owned["names"]) == 200 and "can't read" in owned["error"] and owned["read_at"] == NOW
+
+
+def test_a_token_refused_at_the_last_request_is_refused(cfg, conn):
+    fake = FakeGitHub({WEB: [alert(1)]})
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    fake.owned = 401
+    assert read(cfg, conn, fake, NOW + 3600)["refused"]
+    assert findings(conn, "github.token")
+
+
+def test_an_answer_without_the_expiry_header_does_not_lose_the_date(cfg, conn):
+    fake = FakeGitHub({WEB: []})
+    fake.expires = expiring(5)
+    add(cfg, conn)
+    real = fake._repos
+    fake._repos = lambda q: (setattr(fake, "expires", None), real(q))[1]        # only the last reply goes without
+    assert read(cfg, conn, fake)["expires"] and findings(conn, "github.token_expiry")
+    fake.repos[WEB], fake.owned = "error", 500                                   # nothing answered: nothing is known about the date
+    fake._repos = real
+    assert read(cfg, conn, fake, NOW + 3600)["expires"] and findings(conn, "github.token_expiry")
+    fake.repos[WEB], fake.owned = [], None                                       # a token without an end
+    assert read(cfg, conn, fake, NOW + 7200)["expires"] is None and not findings(conn, "github.token_expiry")
+
+
+def test_the_expiry_deadline_is_never_after_the_date(cfg, conn):
+    fake = FakeGitHub({WEB: []})
+    fake.expires = expiring(0.5)
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    assert findings(conn, "github.token_expiry")[0]["deadline_days"] is None
+    fake.expires = expiring(10.9)                                                # another token that ends soon is a finding of its own
+    read(cfg, conn, fake, NOW + 3600)
+    (g,) = findings(conn, "github.token_expiry")
+    assert g["deadline_days"] == 10 and g["first_seen"] == NOW + 3600
 
 
 def test_the_list_of_repositories_has_pages(cfg, conn):
@@ -209,6 +291,8 @@ def test_more_pages_than_the_cap_is_said(cfg, conn, monkeypatch):
 def test_the_next_page_is_built_here_and_never_taken_from_the_header():
     assert github.next_cursor('<https://evil.example/x?after=abc%3D>; rel="next", <https://api.github.com/y>; rel="last"') == "abc="
     assert github.next_cursor('<https://api.github.com/y?after=abc>; rel="prev"') is None and github.next_cursor(None) is None
+    for params in ('rel="next"; type="application/json"', 'title="a, b"; rel=next', "x=y; REL=\"last next\""):
+        assert github.next_cursor(f"<https://api.github.com/y?after=a,b&after=x>; rel=\"prev\", <https://api.github.com/y?after=abc>; {params}") == "abc"
     with pytest.raises(RemoteError):         # stopping quietly would drop alerts
         github.next_cursor('<https://api.github.com/y?page=2>; rel="next"')
     with pytest.raises(ValueError):
@@ -227,6 +311,77 @@ def test_an_alert_that_cannot_be_read_is_counted_and_reported(cfg, conn):
     e = read(cfg, conn, FakeGitHub({WEB: [alert(1), {"number": 2, "state": "open"}, "junk", alert(3, state="fixed")]}))["repos"][WEB]
     assert [a["number"] for a in e["alerts"]] == [1] and e["skipped"] == 2
     assert "2 could not be read" in findings(conn, "github.repo")[0]["detail"]
+
+
+@pytest.mark.parametrize("bad", [{"number": 1, "state": "open"}, {"state": "open"}, "junk"])
+def test_a_known_alert_that_turns_unreadable_stays(cfg, conn, bad):
+    fake = FakeGitHub({WEB: [alert(1), alert(2, "left-pad", cve=None, ghsa="GHSA-cccc-cccc-cccc")]})
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    feed(cfg, conn, kev=["CVE-2026-140097"])
+    before = {f["id"] for f in rank(cfg, conn)}
+    assert len(before) == 2
+    fake.repos[WEB] = [bad, fake.repos[WEB][1]]
+    read(cfg, conn, fake, NOW + 3600)
+    assert {f["id"] for f in findings(conn)} == before and "exploited" in findings(conn)[1]["title"]
+    fake.repos[WEB] = [fake.repos[WEB][1]]                    # gone from a whole, readable answer: fixed
+    read(cfg, conn, fake, NOW + 7200)
+    assert len(findings(conn)) == 1
+
+
+def test_an_answer_that_is_cut_short_closes_nothing(cfg, conn, monkeypatch):
+    fake = FakeGitHub({WEB: [alert(i, f"p{i}", cve=None) for i in range(1, 151)]})
+    add(cfg, conn)
+    assert len(read(cfg, conn, fake)["repos"][WEB]["alerts"]) == 150
+    monkeypatch.setattr(github, "PAGES_MAX", 1)
+    e = read(cfg, conn, fake, NOW + 3600)["repos"][WEB]
+    assert e["truncated"] and len(e["alerts"]) == 150 and len(findings(conn)) == 150
+
+
+def test_an_answer_with_the_token_in_it_is_refused(cfg, conn):
+    add(cfg, conn)
+    fake = FakeGitHub({WEB: [alert(1, TOKEN)]})
+    data = read(cfg, conn, fake)
+    assert data["repos"][WEB]["state"] == github.ERROR and TOKEN not in json.dumps(data)
+
+
+def test_a_read_that_got_only_errors_is_a_failed_one(cfg, conn):
+    fake = FakeGitHub({WEB: "error", API: "error"})
+    add(cfg, conn, repos=(WEB, API))
+    for i in range(4):
+        read(cfg, conn, fake, NOW + 3600 * i)
+    row = store.get(conn, "github")
+    assert row["fails"] == 4 and row["last_ok"] is None and "502" in row["last_error"] and findings(conn, "remote.unreachable")
+    fake.repos[API] = []
+    read(cfg, conn, fake, NOW + 4 * 3600)
+    assert store.get(conn, "github")["fails"] == 0 and not findings(conn, "remote.unreachable")
+
+
+def test_a_slow_github_does_not_hold_up_the_others(cfg, conn, monkeypatch):
+    add(cfg, conn)
+    store.add(conn, cfg.data_dir, "tower", "unraid", "https://tower.example", "k" * 32, interval=60, now=NOW - 60)
+    polled, real_sleep = [], asyncio.sleep
+
+    async def one(_conn, _cfg, row, _net, now):
+        polled.append(row["id"])
+        if row["kind"] == "github":
+            await asyncio.Event().wait()                      # never ends
+    async def nothing(*a):
+        return None
+    monkeypatch.setattr(poll, "poll_one", one)
+    monkeypatch.setattr(poll.release, "refresh", nothing)
+    monkeypatch.setattr(poll.asyncio, "sleep", lambda s: real_sleep(0))
+
+    async def go():
+        t = asyncio.create_task(poll.loop(cfg, conn, object()))
+        for _ in range(200):
+            await real_sleep(0)
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        await real_sleep(0)
+        assert len(asyncio.all_tasks()) == 1                  # the slow read is not left behind
+    asyncio.run(go())
+    assert polled.count("github") == 1 and polled.count("tower") > 3
 
 
 # --- failures: never "all clear" ----------------------------------------------------------------------------------------------------
@@ -377,6 +532,35 @@ def test_malware_is_critical_and_says_to_remove_it(cfg, conn):
     assert f["severity"] == "critical" and "malware" in f["title"] and "Remove the package" in f["howto"]
 
 
+def test_malware_goes_before_an_exploited_flaw_of_the_same_package(cfg, conn):
+    (f,) = ranked(cfg, conn, [alert(1), alert(2, ghsa="GHSA-bbbb-bbbb-bbbb", cve=None, classification="malware")], kev=["CVE-2026-140097"],
+                  ssvc={"CVE-2026-140097": ("yes", "total")})
+    assert f["severity"] == "critical" and "remove it now" in f["title"] and f["deadline_days"] is None
+    assert f["howto"].startswith("Remove the package") and "Update vite" not in f["howto"]
+    read(cfg, conn, FakeGitHub({WEB: [alert(1, classification="malware"), alert(2, manifest="b/package-lock.json")]}), NOW + 60)
+    (f,) = findings(conn)
+    assert "remove it now" in f["title"]                        # one advisory, two sources that disagree
+
+
+def test_a_finding_that_is_open_is_not_closed_by_the_cap(cfg, conn, monkeypatch):
+    fake = FakeGitHub({WEB: [alert(1, "zzz", severity="low", cve=None)]})
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    (f,) = findings(conn)
+    monkeypatch.setattr(github_rules, "MAX_FINDINGS", 2)
+    fake.repos[WEB] += [alert(i, f"p{i}", cve=None) for i in range(2, 6)]
+    read(cfg, conn, fake, NOW + 3600)
+    assert f["id"] in {x["id"] for x in findings(conn)} and len(findings(conn)) == 3
+    assert findings(conn, "github.repo")[0]["title"].startswith("2 packages")
+
+
+def test_long_package_names_do_not_share_a_finding(cfg, conn):
+    repo = "o" * 39 + "/" + "r" * 100
+    add(cfg, conn, repos=(repo,))
+    read(cfg, conn, FakeGitHub({repo: [alert(1, "p" * 200 + "a", cve=None), alert(2, "p" * 200 + "b", cve=None)]}))
+    assert len(findings(conn)) == 2 and all(len(f["key"]) <= 300 for f in findings(conn))
+
+
 def test_one_finding_per_package_with_the_version_that_fixes_all(cfg, conn):
     (f,) = ranked(cfg, conn, [alert(1, cve="CVE-2026-0001", ghsa="GHSA-aaaa-aaaa-aaaa", fixed="8.3.7"),
                               alert(2, cve="CVE-2026-0002", ghsa="GHSA-bbbb-bbbb-bbbb", fixed="8.10.0"),
@@ -413,7 +597,7 @@ def test_versions_that_are_not_plain_numbers_are_not_compared():
 
 
 def test_the_same_flaw_from_two_sources_is_one_entry():
-    base = {"ids": ["CVE-2026-1"], "id": "CVE-2026-1", "manifests": ["a"], "sources": ["dependabot"], "kev": False, "epss": None, "rating": None, "severity": "medium",
+    base = {"ids": ["CVE-2026-1"], "id": "CVE-2026-1", "manifests": ["a"], "sources": ["dependabot"], "malware": False, "kev": False, "epss": None, "rating": None, "severity": "medium",
             "github": "medium", "scope": "runtime", "relationship": "", "fixes": [("< 2", "2.0.0")]}
     items = [dict(base)]
     github_rules._add(items, {**base, "ids": ["CVE-2026-1", "GHSA-x"], "sources": ["osv"], "manifests": ["b"], "severity": "high"})
@@ -445,6 +629,49 @@ def test_an_exploited_flaw_does_not_wait_for_its_record(cfg, conn):
     read(cfg, conn, FakeGitHub({WEB: [alert(1)]}))
     feed(cfg, conn, kev=["CVE-2026-140097"], records=False)
     assert rank(cfg, conn)[0]["severity"] in ("high", "critical")
+
+
+def test_a_failed_request_for_a_record_is_not_its_data(cfg, conn):
+    add(cfg, conn)
+    read(cfg, conn, FakeGitHub({WEB: [alert(1)]}))
+    feed(cfg, conn, records=False)
+    c = cve_store.connect(cfg.cve_db_path)
+    c.execute("INSERT INTO cve_record (cve, status, tried_at) VALUES ('CVE-2026-140097', 'error', ?)", (NOW,))
+    assert not rank(cfg, conn, NOW + 60)
+    c.execute("UPDATE cve_record SET status = 'absent'")        # the service has none: waiting would change nothing
+    c.close()
+    assert rank(cfg, conn, NOW + 120)
+
+
+def test_an_exploited_flaw_is_seen_before_the_chore_has_listed_it(cfg, conn):
+    fake = FakeGitHub({WEB: [alert(1, cve="CVE-2026-0002")]})
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    feed(cfg, conn, kev=["CVE-2026-140097"])
+    fake.repos[WEB].append(alert(2, "esbuild"))
+    data = read(cfg, conn, fake, NOW + 3600)
+    assert [g["package"] for g in github_rules.load(cfg, conn, "github", data, NOW + 3600)["groups"] if g["kev"]] == ["esbuild"]
+    assert any("CVE-2026-140097, which is being exploited" in f["title"] for f in findings(conn))
+
+
+def test_new_alerts_are_not_hidden_while_the_cve_data_is_missing(cfg, conn):
+    fake = FakeGitHub({WEB: [alert(1, severity="low"), alert(2, "left-pad", cve="CVE-2026-0002", ghsa="GHSA-bbbb-bbbb-bbbb")]})
+    add(cfg, conn)
+    read(cfg, conn, fake)
+    feed(cfg, conn)
+    before = {f["key"].split(":")[1]: f for f in rank(cfg, conn)}
+    assert {f["severity"] for f in before.values()} == {"medium"}
+    cfg.cve_db_path.unlink()
+    fake.repos[WEB] += [alert(3, cve="CVE-2026-0003", ghsa="GHSA-dddd-dddd-dddd"),
+                        alert(4, "left-pad", cve=None, ghsa="GHSA-eeee-eeee-eeee", classification="malware")]
+    read(cfg, conn, fake, NOW + 7200)
+    now = {f["key"].split(":")[1]: f for f in findings(conn)}
+    assert now["left-pad"]["severity"] == "critical" and "malware" in now["left-pad"]["title"]
+    assert now["vite"]["title"] == before["vite"]["title"] and now["vite"]["severity"] == "medium"      # waits its hour
+    for _ in range(2):
+        rank(cfg, conn, NOW + 4 * 3600)
+    f = {f["key"].split(":")[1]: f for f in findings(conn)}["vite"]
+    assert f["severity"] == "high" and f["basis"] != before["vite"]["basis"] and f["detail"].count("have changed since") == 1
 
 
 def test_losing_the_cve_data_leaves_the_findings_as_they_are(cfg, conn):
@@ -489,6 +716,15 @@ def test_an_exploited_flaw_is_first_in_a_message_that_is_cut(cfg, conn):
     note = engine.build_alert_note(rows, channels.all_channels(conn)[0], "https://hub.example.com", NOW + 1, timezone.utc)
     text = render.discord_payload(note)["embeds"][0]["description"]
     assert "more" in text and "zzz" in text.splitlines()[1] and "**High**" in text.splitlines()[1]
+
+
+def test_exploited_is_read_from_the_titles_of_cve_rules_only():
+    from daemonsight.notify import engine
+    assert engine.exploited("cve.openssl", "openssl: CVE-2026-1 is being exploited (CISA KEV); fix within 3 days")
+    assert engine.exploited("docker.image_cves", "nginx (Debian 12): 4 fixable CVEs, 1 known exploited; fix within 14 days")
+    assert engine.exploited("opnsense.updates", "OPNsense 26.7.3 is available; fixes 5 CVEs (2 known exploited)")
+    assert not engine.exploited("docker.image_cves", "nginx (Debian 12): 4 fixable CVEs; fix within 14 days")
+    assert not engine.exploited("unraid.notification", "Read this (CISA KEV)")
 
 
 # --- the chore ------------------------------------------------------------------------------------------------------------------------

@@ -55,6 +55,7 @@ class Item:
     url: str | None = None
     deadline: str | None = None        # "due Thu 26 Nov 14:00 EST", "overdue since Mon 23 Nov"
     prev: str | None = None            # the severity before, for a finding that got worse
+    exploited: bool = False            # on CISA's exploited list: sorted first
 
 
 @dataclass

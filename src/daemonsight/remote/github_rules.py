@@ -14,15 +14,17 @@ when GitHub rates it High or Critical, else Medium, with no deadline. That is an
 is off. A package GitHub calls malware is Critical (own choice: it is not a flaw to schedule, the package is hostile).
 
 Nothing is ranked on half the data. A new alert waits until its CVE's data is in, at most `WAIT_SECONDS`, so a message does not go out
-with one severity and again with the next a minute later; past that it is reported with what is known. While the CVE data is missing
-altogether (cve.db being rebuilt) an open finding stays as it is.
+with one severity and again with the next a minute later; past that it is reported with what is known. A failed request for a CVE's record
+is not data, so it waits too. While the CVE data is missing altogether (cve.db being rebuilt) an open finding stays as it is, except for
+what doesn't need that data: malware, and a new alert that has waited its hour (`_without_data`).
 
 What could not be read is a finding of its own: `github.token` (refused or missing: no repository is read) and `github.repo` (one
 repository). Both keep the last alerts' findings open.
 
 Two reminders: `github.token_expiry` (High, from `EXPIRY_DAYS` before the date GitHub gives; its deadline is that date, so the messages' own
 deadline reminder comes again a day before) and `github.unlisted` (Medium: repositories the token can see that are not on the list, one
-finding for all of them; accepting it holds until the set changes).
+finding for all of them). The second gets a new key when a repository appears that was not there before: a message goes out once per finding,
+so the same one with one more name in it would tell nobody. Accepting it holds until then.
 
 `source` on an alert says who reported it. Alerts of one package that name the same CVE or advisory are one entry with every source that
 reported it, so a second source can overlap with Dependabot without a second finding.
@@ -31,6 +33,7 @@ reported it, so a second source can overlap with Dependabot without a second fin
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 from .. import settings
 from ..cve import match, priority, records, store as cve_store
@@ -55,7 +58,7 @@ HOWTO_UNLISTED = "\n".join((
     "If the token is limited to chosen repositories, add them to it too: on GitHub, Settings → Developer settings → Personal access tokens → "
     "Fine-grained tokens",
     "Turn on Dependabot alerts in each: the repository → Settings → Advanced Security",
-    "If the rest don't need checking, accept this finding. It comes back when the set changes"))
+    "If the rest don't need checking, accept this finding. A new one opens when another repository appears"))
 HOWTO_REPO = {
     github.DISABLED: ("On GitHub, open the repository → Settings → Advanced Security and enable Dependabot alerts",),
     github.MISSING: ("Check the repository's name in Hosts, Edit this system",
@@ -73,6 +76,12 @@ def pseudo_host(system: str) -> str:
 def cves_of(data: dict | None) -> list[str]:
     """Every CVE id in a stored snapshot, sorted."""
     return sorted({a["cve"] for e in ((data or {}).get("repos") or {}).values() for a in e.get("alerts", []) if a.get("cve")})
+
+
+def finding_key(g: dict) -> str:
+    """The finding key of a group: its own, or cut with a hash when it is long, so two long package names can't share one."""
+    k = g["key"]
+    return k if len(k) <= 300 else f"{k[:280]} {digest([k])}"
 
 
 def match_host(conn, system: str, cves: list[str], gen: str) -> None:
@@ -113,8 +122,9 @@ def load(cfg, conn, system: str, data: dict | None, now: float) -> dict:
                 kev = cdb.execute("SELECT ok_at FROM feed WHERE name = 'kev'").fetchone()
                 if kev is not None and kev["ok_at"] and cdb.execute("SELECT 1 FROM matched WHERE host = ?", (pseudo_host(system),)).fetchone():
                     state = "ok"
-                    known = {c["cve"]: c for c in match.host_cves(cdb, pseudo_host(system), ("fix",))}
-                    recorded = set(records.cached(cdb, set(known)))
+                    # Asked for by the ids in the alerts, not by what the chore listed last: a CVE that came since would look unexploited.
+                    known = {c["cve"]: c for c in match.listed_cves(cdb, cves_of(data))}
+                    recorded = {k for k, r in records.cached(cdb, set(known)).items() if r["status"] in ("ok", "absent")}
             finally:
                 cdb.close()
     stored = (data or {}).get("repos") or {}
@@ -131,7 +141,7 @@ def load(cfg, conn, system: str, data: dict | None, now: float) -> dict:
                 "ecosystem": a["ecosystem"], "package": a["package"], "anchor": anchor("gh", r["repo"], a["ecosystem"], a["package"]), "items": []})
             _add(g["items"], _item(a, r, state, known, recorded, eff.cve.epss_automatable, now))
     out = [_group(g) for g in groups.values()]
-    out.sort(key=lambda g: (not g["kev"], SEV.index(g["severity"]) if g["severity"] else len(SEV), g["days"] or 10 ** 6, g["key"].casefold()))
+    out.sort(key=lambda g: (not g["kev"], not g["malware"], SEV.index(g["severity"]) if g["severity"] else len(SEV), g["days"] or 10 ** 6, g["key"].casefold()))
     return {"cve_data": state, "groups": out, "repos": repos}
 
 
@@ -160,11 +170,12 @@ def _item(a: dict, repo: dict, state: str, known: dict, recorded: set, epss_auto
 
 def _add(items: list[dict], new: dict) -> None:
     """Add an alert to its package. The same advisory again (another manifest, another source) is folded into one entry, which keeps the
-    more urgent of the two and every manifest, source, version range and fixed version. It is development-only when both are."""
+    more urgent of the two and every manifest, source, version range and fixed version. It is development-only when both are, malware or
+    exploited when one is."""
     for i, old in enumerate(items):
         if set(old["ids"]) & set(new["ids"]):
             a = min(old, new, key=lambda x: (*_urgency(x)[:-1], x["scope"] == "development"))
-            items[i] = {**a, "scope": next((x["scope"] for x in (a, old, new) if x["scope"] != "development"), "development"),
+            items[i] = {**a, "malware": old["malware"] or new["malware"], "kev": old["kev"] or new["kev"], "scope": next((x["scope"] for x in (a, old, new) if x["scope"] != "development"), "development"),
                         "relationship": "direct" if "direct" in (old["relationship"], new["relationship"]) else a["relationship"],
                         "fixes": list(dict.fromkeys(old["fixes"] + new["fixes"])), "ids": list(dict.fromkeys(old["ids"] + new["ids"])), "sources": sorted({*old["sources"], *new["sources"]}),
                         "manifests": sorted({*old["manifests"], *new["manifests"]})}
@@ -173,9 +184,10 @@ def _add(items: list[dict], new: dict) -> None:
 
 
 def _urgency(it: dict) -> tuple:
+    """What sorts alerts, most urgent first. Malware is before all else: no update deadline fits a hostile package."""
     r = it["rating"]
     said = github.SEVERITIES.index(it["github"]) if r is None and it["github"] in github.SEVERITIES else len(github.SEVERITIES)
-    return (SEV.index(it["severity"]) if it["severity"] else len(SEV), r.order if r else (10 ** 6, True, 99), not it["kev"], said,
+    return (not it["malware"], SEV.index(it["severity"]) if it["severity"] else len(SEV), r.order if r else (10 ** 6, True, 99), not it["kev"], said,
             -(it["epss"] or 0), it["id"])
 
 
@@ -183,15 +195,17 @@ def _group(g: dict) -> dict:
     g["items"].sort(key=_urgency)
     ready = [i for i in g["items"] if i["severity"]]
     days = [i["rating"].days for i in ready if i["rating"] and i["rating"].days is not None]
-    return {**g, "ready": ready, "waiting": len(g["items"]) - len(ready), "worst": ready[0] if ready else None,
-            "severity": ready[0]["severity"] if ready else None, "kev": [i for i in ready if i["kev"]], "days": min(days) if days else None,
+    malware = [i for i in ready if i["malware"]]
+    return {**g, "ready": ready, "waiting": len(g["items"]) - len(ready), "worst": ready[0] if ready else None, "malware": malware,
+            "severity": ready[0]["severity"] if ready else None, "kev": [i for i in ready if i["kev"]],
+            "days": min(days) if days and not malware else None,
             "fixed": fixed_version(g["items"]), "manifests": sorted({m for i in g["items"] for m in i["manifests"]})}
 
 
 def fixed_version(items: list[dict]) -> str:
     """The version that closes every alert, the ones still waiting for CVE data included: the highest of the first fixed versions. "" when an
-    alert has no fix, or when a version isn't plain numbers (the ecosystems order pre-releases differently, so those are not compared: the
-    page lists each alert's own)."""
+    alert has no fix, or when they differ and one isn't plain numbers (the ecosystems order pre-releases differently, so those are not
+    compared: the page lists each alert's own)."""
     best: tuple | None = None
     name = ""
     versions = list(dict.fromkeys(v for i in items for _range, v in i["fixes"]))
@@ -232,7 +246,7 @@ def _deadline(g: dict) -> str:
 
 
 def title(g: dict) -> str:
-    bad = [i for i in g["ready"] if i["malware"]]
+    bad = g["malware"]
     head = f"{g['short']}: {g['package']}"
     if bad:
         return f"{head} is malware, says GitHub ({bad[0]['id']}); remove it now"
@@ -287,8 +301,24 @@ def package_finding(g: dict) -> Finding:
         steps.append(f"Update {g['package']} in {g['repo']}" + (f" to {g['fixed']} or later" if g["fixed"] else "; the page lists each alert's fixed version")
                      + ("" if direct else ". Another package may bring it in: update that one, or override the version"))
     steps.append("Then deploy. GitHub closes the alert when the repository changes, even if the running site still has the old version")
-    return Finding("github.alert", g["key"][:300], g["severity"], title(g)[:300], " ".join(parts)[:3900], f"/alerts#{g['anchor']}",
-                   fix=None, basis="advisories:" + digest(i["id"] for i in ready), howto="\n".join(steps)[:3900], deadline_days=g["days"])
+    return Finding("github.alert", finding_key(g), g["severity"], title(g)[:300], " ".join(parts)[:3900], f"/alerts#{g['anchor']}",
+                   fix=None, basis=_basis(g), howto="\n".join(steps)[:3900], deadline_days=g["days"])
+
+
+def _basis(g: dict) -> str:
+    return "advisories:" + digest(i["id"] for i in g["ready"])
+
+
+def _without_data(g: dict, old: Finding) -> Finding:
+    """An open finding while the CVE data is missing. It stays as it was, rated with data that is gone for now, unless GitHub calls the
+    package malware, or its alerts changed and none is still waiting: then it is at least as severe as GitHub's rating makes it, and its
+    new basis brings it back if it was accepted."""
+    if g["malware"]:
+        return package_finding(g)
+    if not g["ready"] or g["waiting"] or old.basis == _basis(g):
+        return old
+    note = " The alerts on this package have changed since, and the CVE data to rank them is missing: see the Alerts page."
+    return replace(old, severity=min(old.severity, g["severity"], key=SEV.index), basis=_basis(g), detail=old.detail.removesuffix(note)[:3900 - len(note)] + note)
 
 
 def repo_finding(r: dict) -> Finding | None:
@@ -304,7 +334,7 @@ def repo_finding(r: dict) -> Finding | None:
     elif state == github.OK and (r["skipped"] or r["truncated"]):
         head = f"{short}: some Dependabot alerts are missing here"
         detail = " ".join(x for x in (
-            f"{r['skipped']} could not be read by this version of DaemonSight." if r["skipped"] else "",
+            f"{r['skipped']} could not be read by this version of DaemonSight. One that was read before is shown as it was then." if r["skipped"] else "",
             f"It has more than {github.PER_PAGE * github.PAGES_MAX} open alerts; only the newest are read." if r["truncated"] else "",
             "See the repository's Security tab on GitHub for all of them.") if x)
     else:
@@ -324,23 +354,30 @@ def expiry_finding(expires: dict | None, prior: dict | None, now: float) -> Find
     if not at or at - now > EXPIRY_DAYS * 86400:
         return None
     day = github.expiry_date(at)
-    old = (prior or {}).get(("github.token_expiry", "token"))
-    # The deadline counts from when the finding opened, so it stays the same date at each read.
-    since = old["first_seen"] if old is not None and old["basis"] == day else now
-    return Finding("github.token_expiry", "token", "high", f"The GitHub token expires on {day}",
+    # A date per finding, so another token that also ends soon is news. The deadline counts in whole days from when the finding opened: it is
+    # up to a day before GitHub's time, never after it, and there is none on the last day.
+    old = (prior or {}).get(("github.token_expiry", day))
+    since = old["first_seen"] if old is not None else now
+    return Finding("github.token_expiry", day, "high", f"The GitHub token expires on {day}",
                    "After that date GitHub refuses it and no repository is checked. Replace it before then.", "/alerts#repos", None, day, HOWTO_TOKEN,
-                   max(1, int((at - since) // 86400)))
+                   max(0, int((at - since) // 86400)) or None)
 
 
-def unlisted_finding(names: list[str]) -> Finding | None:
+def unlisted_finding(names: list[str], owned: dict) -> Finding | None:
+    """`owned`: the snapshot's. Its "new_at" is when a repository last appeared, and makes the key."""
     if not names:
         return None
-    n = len(names)
-    return Finding("github.unlisted", "repositories", "medium",
-                   f"{names[0].split('/')[1]} is not checked for vulnerable packages" if n == 1 else
-                   f"{n} of your GitHub repositories are not checked for vulnerable packages",
+    n, new = len(names), [x.split("/")[1] for x in names if x in (owned.get("new") or [])]
+    key = f"repositories:{int(owned.get('new_at') or 0)}"
+    if new:
+        head = (f"New repository, not checked for vulnerable packages: {new[0]}" if len(new) == 1 else
+                f"{len(new)} new repositories, not checked for vulnerable packages: {', '.join(new[:3])}" + (f" and {len(new) - 3} more" if len(new) > 3 else ""))
+    else:
+        head = (f"{names[0].split('/')[1]} is not checked for vulnerable packages" if n == 1 else
+                f"{n} of your GitHub repositories are not checked for vulnerable packages")
+    return Finding("github.unlisted", key, "medium", head[:300],
                    (f"The token can see {'it, but it is' if n == 1 else 'them, but they are'} not on this system's list: {', '.join(names)}.")[:3900],
-                   "/alerts#repos", None, "names:" + digest(names), HOWTO_UNLISTED)
+                   "/alerts#repos", None, key, HOWTO_UNLISTED)
 
 
 def evaluate(cfg, conn, system: str, data: dict | None, prior: dict | None, now: float) -> list[Finding]:
@@ -354,18 +391,22 @@ def evaluate(cfg, conn, system: str, data: dict | None, prior: dict | None, now:
                            None, "token", HOWTO_TOKEN))
     elif f := expiry_finding((data or {}).get("expires"), prior, now):
         out.append(f)
-    if f := unlisted_finding(unlisted(data, view["repos"])):
+    if f := unlisted_finding(unlisted(data, view["repos"]), (data or {}).get("owned") or {}):
         out.append(f)
     out += [f for r in view["repos"] if (f := repo_finding(r))]
     packages = []
     for g in view["groups"]:
-        old = held(prior, "github.alert", g["key"][:300])
-        if old is not None and (view["cve_data"] == "missing" or not g["ready"]):
+        old = held(prior, "github.alert", finding_key(g))
+        if old is not None and view["cve_data"] == "missing":
+            packages.append(_without_data(g, old))
+        elif old is not None and not g["ready"]:
             packages.append(old)               # can't be ranked at the moment: it stays as it was
         elif g["ready"]:
             packages.append(package_finding(g))
-    if len(packages) > MAX_FINDINGS:
-        out.append(Finding("github.repo", "(limit)", "medium", f"{len(packages) - MAX_FINDINGS} packages with alerts have no finding",
+    # One that is open already stays, whatever else came before it: leaving it out would call it resolved.
+    kept = packages[:MAX_FINDINGS] + [f for f in packages[MAX_FINDINGS:] if (f.rule, f.key) in (prior or {})]
+    if left := len(packages) - len(kept):
+        out.append(Finding("github.repo", "(limit)", "medium", f"{left} packages with alerts have no finding",
                            f"DaemonSight opens {MAX_FINDINGS} at most, the most urgent first. The Alerts page lists them all.", "/alerts", None, "limit"))
-    return out + packages[:MAX_FINDINGS]
+    return out + kept
 
