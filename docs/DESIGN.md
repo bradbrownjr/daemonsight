@@ -109,6 +109,8 @@ DaemonSight knows when it first appeared and when it cleared.
 | `jail.log_missing` | A jail's `logpath` does not exist | Medium |
 | `ban.home` | fail2ban or CrowdSec bans the owner's home address, alone or in a range | High |
 | `ban.home_unlisted` | The home address is on no jail `ignoreip` or CrowdSec allowlist, or only an older address of it is (hosts that report over the internet) | Medium |
+| `ban.stopped` | fail2ban, CrowdSec or CrowdSec's firewall bouncer is installed and has been down for 3 minutes. Not raised when `svc.failed` covers it | High; Medium if its service is disabled or masked |
+| `ban.no_bouncer` | CrowdSec runs and nothing has enforced its bans for 10 minutes: no bouncer, none that asked in an hour, or the firewall bouncer's nftables table is gone | High; Medium if only bouncers that aren't for a firewall went quiet |
 | `ban.unread` | CrowdSec could not be asked three times in a row | Low |
 | `home.lookup` | The hub could not look up a home name for an hour | Medium |
 | `home.dns_stale` | A home name has not matched the OPNsense firewall's public address for 30 minutes | Medium |
@@ -239,6 +241,8 @@ the card for its step; with no `fix` it is listed as a decision.
 | `jail.uncovered` | None | none | Service name and port. |
 | `ban.home` | The unban command | none | The service, and the jail or the scenario and origin. |
 | `ban.home_unlisted` | CrowdSec: the allowlist commands. fail2ban: none, it is a file to edit | none | The jails without it, or the addresses on no allowlist. |
+| `ban.stopped` | `systemctl start`, or `enable --now` (after `unmask`) for a service that is turned off | none | Stopped, or turned off. |
+| `ban.no_bouncer` | Restart the firewall bouncer when its table is gone; list the bouncers when they went quiet | none | Which of the cases, and the quiet bouncers' names. |
 | `caddy.admin_tcp` | None | none | The admin address. |
 | `sys.disk` | None | none | Mount point and severity. 86% to 88% is no change; crossing into High is. |
 | `sys.memory` | None | none | Constant. |
@@ -469,7 +473,7 @@ a dark source for the same media query. Tabler ships both as built-in
 attributes (`data-bs-theme`, `data-bs-theme-base`, `data-bs-theme-primary`), so
 there is no custom CSS to maintain.
 
-Pages: Overview, Exposure, Caddy routes, Services and containers, fail2ban, Packages, and on a hub Vulnerabilities.
+Pages: Overview, Exposure, Caddy routes, Services and containers, Bans (fail2ban and CrowdSec), Packages, and on a hub Vulnerabilities.
 On a hub, Hosts is the front page.
 
 Hosts page: a host with an open `pkg.reboot` finding shows a "Reboot needed"
@@ -1286,7 +1290,7 @@ the maintainers' own reader (`bin/tracker_data.py`) [25]:
 | `resolved`, V older than the fixed version | **Fix available** (an update fixes it) |
 | `open` | **No fix yet** |
 | `open` or `resolved` with `nodsa` (minor issue, ignored, postponed), or urgency `end-of-life` | **Won't fix or minor**: listed, never a finding |
-| urgency `unimportant` | The state above (fix available or no fix yet), and the vendor rule of "Prioritisation" can lower its urgency to Low |
+| urgency `unimportant` | The state above (fix available or no fix yet), and the vendor rule of "Prioritisation" can lower its urgency to Low, and keep an unfixed one from raising a finding |
 | `undetermined` | **Being assessed**: listed, never a finding |
 
 Raspberry Pi OS (`raspbian`) is looked up as Debian by its codename, as
@@ -1387,9 +1391,13 @@ CISA-ADP container, have no Automatable and Technical Impact. Then:
   EPSS score at all counts as not automatable.
 
 **The vendor rule.** Debian's urgency `unimportant` and Ubuntu's priority `negligible` are the distribution's own statement that
-the issue is not worth a security update by itself. Such a CVE is rated Low ("fix on system upgrade") only when the system is not
-exposed and the CVE is not in the KEV catalog. An exposed system, or a KEV CVE, follows the table whatever the vendor says; the
-page says when the rule lowered a CVE. `end-of-life` and `nodsa` keep their old meaning ("won't fix or minor": listed, never a
+the issue is not worth a security update by itself. Debian defines its word: "the problem does not affect the Debian binary
+package(s)", or a "non-issue in practice" (https://security-team.debian.org/security_tracker.html). So a CVE Debian rates
+`unimportant` is Low ("fix on system upgrade") even on an exposed system or when it is in the KEV catalog: both are about the
+software, and Debian's statement is about the package that is installed. An unfixed one raises no finding, and its KEV badge is
+grey. Debian uses the same word for packages it gives limited or no security support, where it says nothing about the package. For
+those (the list in `cve/priority.py`, from debian-security-support), and for Ubuntu's `negligible`, a CVE is lowered only when the
+system is not exposed and the CVE is not in the KEV catalog. The page says when the rule lowered a CVE. `end-of-life` and `nodsa` keep their old meaning ("won't fix or minor": listed, never a
 finding).
 
 **The interim rule for advisories (outside the table).** An OPNsense security advisory that names no CVE, whether not asked about
@@ -2460,6 +2468,27 @@ CrowdSec's own tests, from v1.7.0. The set reader was run against nft 1.0.6 in a
 
 Not verified: `cscli`'s JSON from a live install; bouncers other than the nftables one (with those, the finding says it can't tell); that
 `cscli decisions delete --ip` also ends a shared blocklist ban (the finding gives the allowlist commands too); a real cut-off.
+
+### Do fail2ban and CrowdSec work? (built)
+
+`banhealth.py` (rules), `collector/sources/service.py`, `crowdsec.py` and `fail2ban.py`, all on the host.
+
+- **Installed but stopped.** fail2ban is up when its socket answers. When it doesn't, and for CrowdSec and its firewall bouncer, the
+  host asks `systemctl show`, which also knows a stopped unit that isn't loaded (the systemd source lists only units in memory). A
+  unit that restarts in a loop is never `active` and counts as down throughout.
+- **Bouncers.** `cscli bouncers list` has `last_pull`, which CrowdSec moves at most once a minute. Over an hour old counts as not
+  working, the limit `cscli bouncers prune` uses. A firewall bouncer asks every 10 seconds. Some web server bouncers ask only when a
+  visitor comes (the nginx one in live mode, and in stream mode until the first request), so those raise Medium. DaemonSight's own
+  key on a Local API reads and blocks nothing, so it doesn't count.
+- **A Local API elsewhere.** The list comes from the database of the machine that runs the Local API. Anywhere else cscli refuses
+  ("local API is disabled"). The page says so and no finding is raised.
+- **The table.** The bouncer makes its nftables table when it starts. `flush ruleset`, the first line of Debian's own `/etc/nftables.conf`,
+  removes it while the bouncer keeps running and asking. A table is reported gone only if it was seen during the same run of the
+  service, so a bouncer that uses iptables, or a table with another name, raises nothing.
+- **Bans.** `cscli decisions list` without `--all`: this CrowdSec's own bans, up to 1,000 alerts, every five minutes. The shared blocklist
+  isn't listed, and the page says so.
+
+Read from source at CrowdSec v1.8.3 and from https://docs.crowdsec.net/u/bouncers/nginx on 2026-12-29. The bouncer list was checked against the output of a live CrowdSec 1.8.3. Not verified: a live stop of either service.
 
 ### CrowdSec bans on an OPNsense firewall
 

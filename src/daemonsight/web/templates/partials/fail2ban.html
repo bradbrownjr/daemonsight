@@ -1,7 +1,52 @@
 {% from "_macros.html" import src, src_button, src_panel with context %}
 <div id="live" hx-get="{{ base }}/partials/fail2ban" hx-trigger="every 30s" hx-swap="outerHTML">
 {% if v %}
-{{ src_panel("src-fail2ban", v.src.fail2ban) }}
+{{ src_panel("src-fail2ban", v.src.fail2ban) }}{{ src_panel("src-bans", v.src.bans) }}
+<section class="card mb-4" id="protection" aria-labelledby="protection-title" data-section{% if not v.protection.rows %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="protection-title">What bans here</h2>{{ src_button("src-bans", "what bans here") }}
+  </div>
+  {% if not v.protection.rows %}
+  <div class="card-body text-secondary">No running fail2ban, and no CrowdSec, was found on this host.</div>
+  {% else %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table">
+      <thead><tr><th>Program</th><th>What it does</th><th>State</th></tr></thead>
+      <tbody>
+        {% for r in v.protection.rows %}
+        <tr>
+          <td data-label="Program"><strong>{{ r.name }}</strong></td>
+          <td class="text-secondary" data-label="What it does">{{ r.does }}</td>
+          <td data-label="State"{% if r.ok is none %} class="text-orange"{% elif not r.ok %} class="text-red"{% endif %}>{{ r.state }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if v.protection.crowdsec %}
+  <div class="card-body border-top{% if v.protection.bouncers %} pb-2{% endif %}"><h3 class="subheader mb-0">CrowdSec's bouncers</h3>{% if v.protection.note %}<div class="{{ 'text-red' if v.protection.unguarded else 'text-secondary' }} mt-1">{{ v.protection.note }}</div>{% endif %}</div>
+  {% if v.protection.bouncers %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table" data-table="bouncers">
+      <thead><tr><th data-sort="text">Bouncer</th><th data-sort="text">Type</th><th data-sort="text">Address</th><th data-sort="num">Last asked</th><th data-sort="text">State</th></tr></thead>
+      <tbody>
+        {% for b in v.protection.bouncers %}
+        <tr data-row>
+          <td data-label="Bouncer"><strong>{{ b.name }}</strong></td>
+          <td data-label="Type">{{ b.type }}</td>
+          <td class="font-monospace" data-label="Address">{{ b.ip }}</td>
+          <td data-v="{{ b.pull }}" data-label="Last asked">{{ b.when }}</td>
+          <td data-label="State"{% if b.ok is none %} class="text-secondary"{% elif not b.ok %} class="text-red"{% endif %}>{{ b.state }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+
 <section class="card mb-4" id="jails" aria-labelledby="jails-title" data-section{% if not v.jails %} data-empty{% endif %}>
   <div class="card-header">
     <h2 class="card-title" id="jails-title">Jails</h2>{{ src_button("src-fail2ban", "fail2ban") }}
@@ -64,20 +109,23 @@
 
 <section class="card" id="bans" aria-labelledby="bans-title" data-section{% if not v.bans %} data-empty{% endif %}>
   <div class="card-header">
-    <h2 class="card-title" id="bans-title">Banned now</h2>{{ src_button("src-fail2ban", "fail2ban") }}
-    <div class="card-actions text-secondary"><span class="ds-shown"></span>{{ v.bans|length }} addresses</div>
+    <h2 class="card-title" id="bans-title">Banned now</h2>{{ src_button("src-bans", "bans") }}
+    <div class="card-actions text-secondary"><span class="ds-shown"></span>{{ v.bans|length }} ban{{ '' if v.bans|length == 1 else 's' }}</div>
   </div>
+  {% if v.protection.crowdsec %}
+  <div class="card-body py-2 text-secondary">{% if v.protection.read %}CrowdSec's own bans, read {{ v.protection.read }}. {% else %}CrowdSec's bans haven't been read. {% endif %}{% if v.bans_hidden %}{{ v.bans_hidden }} more aren't shown. {% endif %}{% if v.bans_more %}There are more than DaemonSight reads. {% endif %}Addresses it blocks from its shared blocklist aren't listed here.</div>
+  {% endif %}
   {% if not v.bans %}
   <div class="card-body text-secondary">No addresses are banned.</div>
   {% else %}
   <div class="table-responsive">
     <table class="table table-vcenter card-table" data-table="bans">
-      <thead><tr><th data-sort="text">Address</th><th data-sort="text">Jail</th><th data-sort="text">Banned at</th><th data-sort="text">Until</th></tr></thead>
+      <thead><tr><th data-sort="text">Address</th><th data-sort="text">Banned by</th><th data-sort="text">Banned at</th><th data-sort="text">Until</th></tr></thead>
       <tbody>
         {% for b in v.bans %}
         <tr data-row>
           <td class="font-monospace" data-label="Address">{{ b.ip }}</td>
-          <td data-label="Jail">{{ b.jail }}</td>
+          <td data-label="Banned by">{{ b.by }}</td>
           <td data-label="Banned at">{{ b.banned_at or '—' }}</td>
           <td data-label="Until">{{ b.until or '—' }}</td>
         </tr>

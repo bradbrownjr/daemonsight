@@ -189,7 +189,8 @@ def rule(snaps, cfg, ctx) -> list[Finding]:
         out += _fail2ban_bans(f2b, home["addresses"])
     if cs:
         out += _crowdsec_bans(cs, home["addresses"], now)
-        if (cs.get("fails") or 0) >= READ_FAILS:
+        stopped = cs.get("service") and not cs["service"]["up"]       # cscli can't answer then, and ban.stopped says so
+        if (cs.get("fails") or 0) >= READ_FAILS and not stopped:
             out.append(Finding("ban.unread", "crowdsec", "low", "Can't ask CrowdSec about your home address",
                                f"{cs.get('error')}. A ban of your home address could be missed until this works.", PAGE, basis="crowdsec"))
     if home["remote"]:

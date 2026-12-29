@@ -253,25 +253,34 @@ def test_a_fix_is_low_medium_or_high_by_the_table_not_by_cvss(cvedb):
     assert findings_for(cvedb, src, auto=0.1, exposed=True)["c-ares"].severity == "medium"
 
 
-def test_the_vendor_rating_lowers_only_an_unexposed_cve_that_is_not_in_the_kev(cvedb):
+def test_the_vendor_rating_lowers_a_cve(cvedb):
     match.match_host(cvedb, "h", inventory([["c-ares", "1.10.0-1", []], ["nodejs", "26.13.0-1", []]]), "g")
     cves = {c["cve"] + c["source"]: c for c in match.host_cves(cvedb, "h", ("fix", "nofix"))}
     unimportant = cves["CVE-2023-31124c-ares"]
     assert unimportant["urgency"] == "unimportant" and not unimportant["kev"]
     r = priority.rate(unimportant, False, 0.04)
     assert (r.vendor_lowered, r.days, r.severity) == (True, None, "low")
-    assert priority.rate(unimportant, True, 0.04).vendor_lowered is False      # exposed: the table decides
+    assert priority.rate(unimportant, True, 0.04).severity == "low"            # exposed too: Debian's word is about its own package
+    limited = {**unimportant, "source": "hdf5"}                                # a package Debian doesn't support: the word says less
+    assert priority.rate(limited, False, 0.04).vendor_lowered and not priority.rate(limited, True, 0.04).vendor_lowered
     kev = cves["CVE-2026-111497nodejs"]
     assert kev["urgency"] == "unimportant" and kev["kev"]
-    assert priority.rate(kev, False, 0.04).vendor_lowered is False             # in the KEV: the table decides
+    assert priority.rate(kev, True, 0.04).severity == "low"                    # exploited elsewhere, not in Debian's package
+    assert priority.rate({**kev, "source": "hdf5"}, False, 0.04).vendor_lowered is False       # in the KEV: the table decides
     assert priority.rate({**unimportant, "urgency": "low"}, False, 0.04).vendor_lowered is False   # another rating
     assert priority.rate({**unimportant, "urgency": "negligible"}, False, 0.04).vendor_lowered is True   # Ubuntu's word
 
 
 def test_unfixed_and_minor_raise_nothing_unless_exploited(cvedb):
     got = findings_for(cvedb, [["libxml2", "2.12.0", []], ["nodejs", "26.13.0-1", []], ["openssh", "10.0", []]])
-    # libxml2: no fix yet, or minor (nodsa): nothing. nodejs and openssh are in the KEV with no fix: the owner may mitigate.
-    assert set(got) == {"nodejs", "openssh"}
+    # libxml2: no fix yet, or minor (nodsa): nothing. nodejs and openssh are in the KEV, but Debian rates them unimportant: its
+    # packages aren't affected. They stay listed.
+    assert got == {}
+    assert {c["source"] for c in match.host_cves(cvedb, "h", ("nofix",)) if c["kev"]} == {"nodejs", "openssh"}
+    # The same CVE without that rating is raised: nothing fixes it yet, so the owner may mitigate.
+    cvedb.execute("UPDATE deb SET urgency = 'not yet assigned' WHERE source = 'openssh'")
+    got = findings_for(cvedb, [["nodejs", "26.13.0-1", []], ["openssh", "10.0", []]])
+    assert set(got) == {"openssh"}
     assert got["openssh"].title == "openssh: CVE-2026-123158 is being exploited (CISA KEV); fix within 14 days"
     assert "Debian has no fix yet" in got["openssh"].detail
 

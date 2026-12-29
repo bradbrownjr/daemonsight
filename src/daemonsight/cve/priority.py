@@ -54,6 +54,16 @@ TOTAL, PARTIAL = "total", "partial"
 
 # The vendor ratings that mean "not worth a security update on its own": Debian's urgency and Ubuntu's priority.
 VENDOR_MINOR = ("unimportant", "negligible")
+# Source packages Debian gives limited or no security support, where `unimportant` can also mean "nobody will fix it", so it says
+# nothing about whether the package is affected. Names (some are patterns) from security-support.deb11 to deb14 in
+# https://salsa.debian.org/debian/debian-security-support, read 2026-12-29 (version 13+2026.01.04 and master).
+LIMITED_SUPPORT = re.compile("|".join((
+    "adns", "binutils", "chromium", "ckeditor3", "consul", "cython", "dolphin-emu", "ganglia", "ganglia-web", "gnupg1", "gobgp", "golang.*",
+    "gpac", "hdf5", "intel-mediasdk", "iotjs", "isc-dhcp", "jython", "kde4libs", "khtml", "libnet-easytcp-perl", "libreswan", "libsoup",
+    r"libsoup2\.4", "libsoup3", "libspring-java", r"mozjs\d+", r"musescore\d", "node-matrix-js-sdk", "ocsinventory-server", "odoo",
+    "openjdk-17", "pdns-recursor", "php-horde.*", "phppgadmin", "pypy", "pytest-salt-factories", "pytest-testinfra", r"python2\.7",
+    "python-setuptools", "python-stdlib-extensions", "qt6-webengine", "qtwebengine-opensource-src", "qtwebkit", "qtwebkit-opensource-src",
+    "rust.*", "salt", "samba", "slurm-wlm", "snort", "sql-ledger", "tiles", "tor", "vte", "wpewebkit", "xen", "zabbix", "zoneminder")))
 EST = "estimated by DaemonSight"
 
 
@@ -274,6 +284,7 @@ class Rating:
     directive: str = "CISA BOD 26-04"   # the directive's name, from the table's file
     table_name: str = "Table 1"     # what the directive calls its table
     timeline: str = ""              # the row's wording
+    dismissed: bool = False         # Debian says its package isn't affected, or it is no issue in practice (see `rate`)
 
     @property
     def deadline(self) -> str:
@@ -309,6 +320,19 @@ def vendor_minor(urgency: str | None) -> bool:
     return (urgency or "").strip().lower() in VENDOR_MINOR
 
 
+def debian_dismisses(cve: dict) -> bool:
+    """Debian rates the CVE `unimportant` in a package it supports. Its definition: "the problem does not affect the Debian binary
+    package(s)", or a "non-issue in practice" (https://security-team.debian.org/security_tracker.html). The same word is used for
+    packages without security support, so those don't count. A CVE that doesn't name its source package doesn't either."""
+    source = cve.get("source")
+    return (cve.get("urgency") or "").strip().lower() == "unimportant" and bool(source) and not LIMITED_SUPPORT.fullmatch(source)
+
+
+def exploited_here(cve: dict) -> bool:
+    """On CISA's KEV list, and not one Debian says its own package isn't affected by."""
+    return bool(cve.get("kev")) and not debian_dismisses(cve)
+
+
 def rate(cve: dict, exposed: bool, epss_automatable: float, table: Table | None = None) -> Rating:
     """The table row, timeline and severity of one CVE on a system. `cve` is a dict from `match.host_cves`: "kev" (bool),
     "epss" (probability or None), "automatable" ("yes"/"no"/None) and "impact" ("total"/"partial"/None) from CISA's SSVC rating,
@@ -318,9 +342,10 @@ def rate(cve: dict, exposed: bool, epss_automatable: float, table: Table | None 
     equivalent effort level" of patching every CVSS Critical is "approximately the 90th percentile (>=0.04)"), else "no";
     Technical Impact is "partial". Both are marked as estimated.
 
-    The vendor rule: a CVE the vendor rates unimportant (Debian) or negligible (Ubuntu) is low, a fix at the next upgrade,
-    only when the system is not exposed and the CVE is not in the KEV catalog. The row it would have had stays in the
-    rating."""
+    The vendor rule: a CVE Debian dismisses (`debian_dismisses`) is low, a fix at the next upgrade, whatever the table says: the
+    KEV catalog and exposure are about the software, and Debian's statement is about the package that is installed. Any other CVE
+    the vendor rates unimportant (Debian) or negligible (Ubuntu) is low only when the system is not exposed and the CVE is not in
+    the KEV catalog. The row it would have had stays in the rating."""
     t = table or current()
     kev = bool(cve.get("kev"))
     auto = cve.get("automatable")
@@ -332,11 +357,12 @@ def rate(cve: dict, exposed: bool, epss_automatable: float, table: Table | None 
         impact = PARTIAL
     row = t.lookup(bool(exposed), kev, automatable, impact)
     days, triage = row.days, row.triage
-    lowered = vendor_minor(cve.get("urgency")) and not exposed and not kev
+    dismissed = debian_dismisses(cve)
+    lowered = dismissed or (vendor_minor(cve.get("urgency")) and not exposed and not kev)
     if lowered:
         days, triage = None, False
     return Rating(row.row, days, triage, t.severity[days], bool(exposed), kev, automatable, impact, auto_est, impact_est,
-                  lowered, t.name, t.table_name, row.timeline)
+                  lowered, t.name, t.table_name, row.timeline, dismissed=dismissed)
 
 
 def worst(ratings) -> Rating | None:

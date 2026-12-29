@@ -30,7 +30,7 @@ socket, the fail2ban socket and the firewall needs it.
   | Caddy | Admin API `GET /config/` and `GET /reverse_proxy/upstreams` |
   | fail2ban | Socket commands `version`, `status` and `get` |
   | Firewall | `iptables-save`, `ip6tables-save`, `nft -j list ruleset` |
-  | CrowdSec | `cscli decisions list`, `cscli allowlists list`, `nft list sets`, `nft get element` |
+  | CrowdSec | `cscli decisions list`, `cscli bouncers list`, `cscli allowlists list`, `nft list sets`, `nft list tables`, `nft get element`; `systemctl show` for its services and fail2ban's |
   | Ports, system | psutil, which reads `/proc` |
   | Packages | `apt-get -s dist-upgrade`, `apt-config shell`, `dpkg-query -W`, `dnf check-upgrade -C`, `dnf advisory list` and `info -C`, `rpm -q`, `systemctl is-enabled` |
 
