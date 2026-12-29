@@ -1286,7 +1286,7 @@ the maintainers' own reader (`bin/tracker_data.py`) [25]:
 | `resolved`, V older than the fixed version | **Fix available** (an update fixes it) |
 | `open` | **No fix yet** |
 | `open` or `resolved` with `nodsa` (minor issue, ignored, postponed), or urgency `end-of-life` | **Won't fix or minor**: listed, never a finding |
-| urgency `unimportant` | The state above (fix available or no fix yet), and the vendor rule of "Prioritisation" can lower its urgency to Low |
+| urgency `unimportant` | The state above (fix available or no fix yet), and the vendor rule of "Prioritisation" can lower its urgency to Low, and keep an unfixed one from raising a finding |
 | `undetermined` | **Being assessed**: listed, never a finding |
 
 Raspberry Pi OS (`raspbian`) is looked up as Debian by its codename, as
@@ -1387,9 +1387,13 @@ CISA-ADP container, have no Automatable and Technical Impact. Then:
   EPSS score at all counts as not automatable.
 
 **The vendor rule.** Debian's urgency `unimportant` and Ubuntu's priority `negligible` are the distribution's own statement that
-the issue is not worth a security update by itself. Such a CVE is rated Low ("fix on system upgrade") only when the system is not
-exposed and the CVE is not in the KEV catalog. An exposed system, or a KEV CVE, follows the table whatever the vendor says; the
-page says when the rule lowered a CVE. `end-of-life` and `nodsa` keep their old meaning ("won't fix or minor": listed, never a
+the issue is not worth a security update by itself. Debian defines its word: "the problem does not affect the Debian binary
+package(s)", or a "non-issue in practice" (https://security-team.debian.org/security_tracker.html). So a CVE Debian rates
+`unimportant` is Low ("fix on system upgrade") even on an exposed system or when it is in the KEV catalog: both are about the
+software, and Debian's statement is about the package that is installed. An unfixed one raises no finding, and its KEV badge is
+grey. Debian uses the same word for packages it gives limited or no security support, where it says nothing about the package. For
+those (the list in `cve/priority.py`, from debian-security-support), and for Ubuntu's `negligible`, a CVE is lowered only when the
+system is not exposed and the CVE is not in the KEV catalog. The page says when the rule lowered a CVE. `end-of-life` and `nodsa` keep their old meaning ("won't fix or minor": listed, never a
 finding).
 
 **The interim rule for advisories (outside the table).** An OPNsense security advisory that names no CVE, whether not asked about

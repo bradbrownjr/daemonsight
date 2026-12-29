@@ -5,7 +5,7 @@
 {% if f %}<span class="badge {{ f.badge }}" title="{{ f.title }}">{{ f.text }}</span>{% if f.triage %} <span class="badge bg-red-lt" title="This row also asks for forensic triage: check for signs of compromise">+ triage</span>{% endif %}{% if f.estimated %} <span class="text-secondary small" title="CISA has not rated this CVE: Automatable or Technical impact is estimated by DaemonSight">est.</span>{% endif %}{% else %}—{% endif %}
 {%- endmacro %}
 {% macro badges(c) -%}
-{% if c.kev %}<span class="badge bg-red text-red-fg" title="{{ c.kev_name }}">KEV</span>{% if c.ransomware %} <span class="badge bg-red-lt" title="CISA lists use in ransomware campaigns">Ransomware</span>{% endif %}{% endif %}
+{% if c.elsewhere %}<span class="badge bg-secondary-lt" title="Exploited elsewhere. Debian rates it unimportant: it doesn't affect Debian's package, or is no issue in practice">KEV</span>{% elif c.kev %}<span class="badge bg-red text-red-fg" title="{{ c.kev_name }}">KEV</span>{% if c.ransomware %} <span class="badge bg-red-lt" title="CISA lists use in ransomware campaigns">Ransomware</span>{% endif %}{% endif %}
 {%- endmacro %}
 
 {% if v.message %}

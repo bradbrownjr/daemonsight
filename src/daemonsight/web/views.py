@@ -1075,7 +1075,8 @@ def _cve_row(c: dict, backend: str, distro_id: str = "debian", why: str | None =
         cve_url = (UBUNTU_TRACKER if distro_id == "ubuntu" else TRACKER) + c["cve"]
         fix_url = None
     return {"cve": c["cve"], "url": cve_url, "state": c["state"], "label": label, "badge": badge,
-            "kev": c["kev"], "kev_name": c.get("kev_name") or "", "ransomware": c.get("ransomware") == "Known",
+            "kev": c["kev"], "elsewhere": c["kev"] and not priority.exploited_here(c), "kev_name": c.get("kev_name") or "",
+            "ransomware": c.get("ransomware") == "Known",
             "epss": c["epss"], "epss_text": priority.epss_text(c["epss"], c.get("pctile")) if c["epss"] is not None else "—",
             "fix": fix_cell(c, why) if c.get("rating") is not None else None, "cvss": cvss_text(c),
             "urgency": c.get("urgency") if c.get("urgency") and c["urgency"] != "not yet assigned" else "",
@@ -1212,7 +1213,7 @@ def vulnerabilities(conn, cfg: Config) -> dict:
         raised = cve_match.counted(items)
         top = (raised or actionable or items)[0]
         worst = raised[0]["rating"] if raised else None
-        kev_n = sum(1 for c in items if c["kev"] and c["state"] in ("fix", "esm", "nofix"))
+        kev_n = sum(1 for c in items if priority.exploited_here(c) and c["state"] in ("fix", "esm", "nofix"))
         fixed_v = cve_match._fixed_version([c for c in items if c["state"] == "fix"]) if backend == "apt" else None
         if backend == "apt" and not fixed_v and counts["esm"]:
             fixed_v = cve_match._fixed_version([c for c in items if c["state"] == "esm"], "esm")

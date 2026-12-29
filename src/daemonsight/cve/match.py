@@ -16,8 +16,8 @@ For one installed source package at version V on release R, each tracker row
   ignored, postponed), or with urgency `end-of-life`, is "minor", whether or
   not a fix exists. These are listed on the page and never raise a finding.
   Urgency `unimportant` is not minor here: it is a vendor rating that
-  cve/priority.py applies (low, only when the host is not exposed and the CVE is
-  not in the KEV catalog), so it has to reach the prioritiser.
+  cve/priority.py applies (low, unless Debian gives the package only limited
+  security support), so it has to reach the prioritiser.
 
 This follows Issue.get_status in the maintainers' own reader,
 bin/tracker_data.py in https://salsa.debian.org/security-tracker-team/security-tracker.
@@ -211,8 +211,9 @@ def _fixed_version(cves: list[dict], state: str = "fix") -> str | None:
 
 def counted(items: list[dict]) -> list[dict]:
     """The CVEs of one package that raise its finding: a fix (or an ESM fix) for a CVE, or a known-exploited CVE that nothing
-    fixes yet. An unfixed CVE that is not in the KEV catalog is listed, never raised."""
-    return [c for c in items if (c["state"] in ("fix", "esm") or (c["state"] == "nofix" and c["kev"]))]
+    fixes yet. An unfixed CVE that is not in the KEV catalog, or that Debian says its package isn't affected by, is listed, never
+    raised."""
+    return [c for c in items if (c["state"] in ("fix", "esm") or (c["state"] == "nofix" and priority.exploited_here(c)))]
 
 
 def _lower_first(text: str) -> str:
@@ -246,7 +247,10 @@ def finding_text(worst: dict, why: str | None, extra: list[str] | None = None) -
     if worst.get("cvss_score") is not None:
         lines.append(f"CVSS base score {worst['cvss_score']:g} ({worst.get('cvss_source') or 'CVE record'}), for information only: "
                      "it measures severity, not risk, and does not set the deadline")
-    if r.vendor_lowered:
+    if r.dismissed:
+        lines.append("Debian rates this CVE unimportant: it doesn't affect Debian's package, or is no issue in practice. So it waits for "
+                     "the next upgrade" + (", although it is exploited elsewhere" if r.kev else ""))
+    elif r.vendor_lowered:
         lines.append("The vendor rates this CVE as not important, the system is not exposed and the CVE is not in the KEV catalog, "
                      "so it waits for the next upgrade")
     if r.triage:
@@ -294,7 +298,7 @@ def package_findings(cves: list[dict], binaries: dict[str, list[str]], pending: 
             continue
         worst = raised[0]                 # `items` is sorted: the most urgent first
         top = worst["rating"]
-        kev = [c for c in raised if c["kev"]]
+        kev = [c for c in raised if priority.exploited_here(c)]
         if kev:
             base = (f"{src}: {kev[0]['cve']} is being exploited (CISA KEV)" if len(kev) == 1
                     else f"{src}: {len(kev)} CVEs are being exploited (CISA KEV)")

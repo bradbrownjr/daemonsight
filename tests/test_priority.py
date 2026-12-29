@@ -105,6 +105,19 @@ def test_the_vendor_rating_lowers_a_cve_only_when_not_exposed_and_not_in_the_kev
         assert r.days is not None and r.severity != "low"
 
 
+@pytest.mark.parametrize("source,dismissed", [("openssh", True), ("nodejs", True), ("hdf5", False), ("golang-1.24", False), ("mozjs128", False),
+                                              ("tor", False), ("torsocks", True), (None, False), ("", False)])
+def test_debians_unimportant_stands_unless_it_no_longer_supports_the_package(source, dismissed):
+    """Exposed and in the KEV: the table says 3 days. Debian's word is about the package that is installed."""
+    c = cve(True, True, "total", urgency="unimportant", source=source)
+    r = priority.rate(c, True, 0.04)
+    assert (r.dismissed, r.vendor_lowered, r.kev) == (dismissed, dismissed, True)
+    assert (r.days, r.severity, r.triage) == ((None, "low", False) if dismissed else (3, "critical", r.triage))
+    assert priority.exploited_here(c) is not dismissed
+    for word in ("negligible", "low", "not yet assigned", None):               # Ubuntu's word, and the others, are not Debian's statement
+        assert priority.debian_dismisses({**c, "urgency": word}) is False
+
+
 # --- ordering and the worst CVE --------------------------------------------------------------------------------------------------
 
 def test_cves_sort_by_the_table_then_epss_and_an_update_takes_the_worst():

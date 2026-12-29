@@ -330,7 +330,7 @@ def cve_summary(cves: list[dict], epss_automatable: float, exposure=None) -> dic
     fixable = [c for c in cves if c["state"] == "fix"]
     unfixed = [c for c in cves if c["state"] == "nofix"]
     esm = [c for c in cves if c["state"] == "esm"]       # Ubuntu: fixed only in the Pro archives
-    kev = [c for c in fixable if c["kev"]]
+    kev = [c for c in fixable if priority.exploited_here(c)]
     worst = fixable[0] if fixable else None
     return {"fixable": fixable, "unfixed": len(unfixed), "esm": esm, "kev": kev, "worst": worst, "exposure": exposure,
             "severity": worst["rating"].severity if worst else None}
