@@ -2638,8 +2638,13 @@ repository changes, not when the site running it does.
 for the fields used; the cursor's form; the 401 for a refused token, the 403 and its message for a repository with alerts off, and the 404. The
 parser and the ranking were run on 319 of those alerts.
 
-**Unverified.** A fine-grained token itself (the reads above used `gh`'s own); the format of the expiry header, which GitHub doesn't document (a
-value that can't be read is shown as it came and raises nothing); which repositories a token limited to chosen ones is shown; what one gets for a repository it does not include (documented as
+**Verified live with a real fine-grained token (2026-12-29)**, all repositories, "Dependabot alerts" read: the hub's own test and read, on a
+scratch database, read 11 of 11 repositories in 4 seconds, with the same open alerts `gh` gets. The expiry header reads
+`2027-12-29 05:00:00 UTC`; GitHub doesn't document that form, so a value that can't be read is still shown as it came and raises nothing.
+`/user/repos` gave all 36 repositories, the 8 private ones too. The token got 403 for a private repository's files, issues and secrets. An
+answer to `state=open` can hold an alert whose own `state` is `fixed` (one did, every time); the hub leaves it out.
+
+**Unverified.** The hub's page and messages with this token on the live hub; which repositories a token limited to chosen ones is shown; what one gets for a repository it does not include (documented as
 404 for a private one); the redirect of a renamed repository; the answer for an archived one ("Dependabot doesn't scan archived
 repositories" [108]); whether malware alerts come in this list.
 

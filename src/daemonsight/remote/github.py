@@ -20,8 +20,9 @@ that second answer only the names are kept. Facts used, from GitHub's docs unles
   disabled for this repository."; one that does not exist is 404. Documented: a private repository the token has no access to
   is 404 as well. A renamed repository is expected to be a redirect (not seen), which is not followed: the token would go along.
 * Expiry: a reply to a token that expires carries `GitHub-Authentication-Token-Expiration`
-  (https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/). The format of its value is not documented;
-  `parse_expiry` takes a date, a time and a zone, and a value it can't read is shown as it came.
+  (https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/). The format of its value is not documented
+  (seen: `2027-12-29 05:00:00 UTC`); `parse_expiry` takes a date, a time and a zone, and a value it can't read is shown as it came.
+* Seen: `state=open` can return an alert whose own `state` is `fixed`. `read_repo` drops it.
 * Which repositories `/user/repos` gives a token limited to chosen ones is not documented. A token for all the owner's repositories
   sees a new one without being edited, so that is what the form's steps ask for.
 * Rate limits: `retry-after`, else `x-ratelimit-reset` when `x-ratelimit-remaining` is 0, else wait at least a minute
