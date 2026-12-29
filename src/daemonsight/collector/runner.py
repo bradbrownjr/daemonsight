@@ -8,7 +8,7 @@ import logging
 import signal
 import time
 
-from .. import db, findings, homeban
+from .. import banhealth, db, findings, homeban
 from ..config import Config
 from . import cutoff
 from .sources import Source, SourceUnavailable
@@ -64,7 +64,7 @@ async def collect_once(source: Source, timeout: float) -> tuple[bool, str | None
         data = await asyncio.wait_for(source.collect(), timeout=timeout)
         return True, None, data
     except SourceUnavailable as exc:
-        return True, None, {"available": False, "reason": str(exc)}
+        return True, None, {**exc.data, "available": False, "reason": str(exc)}
     except Exception as exc:  # a source must never take the collector down
         log.warning("source %s failed: %s", source.name, exc, exc_info=log.isEnabledFor(logging.DEBUG))
         return False, f"{type(exc).__name__}: {exc}", None
@@ -209,7 +209,8 @@ class Collector:
         avg, n = db.metric_average(self.conn, self.host, "mem.percent", ts - t.memory_minutes * 60)
         expected = t.memory_minutes * 60 / max(self.cfg.collector.interval_system, 1)
         ctx = {"mem_avg": avg if n >= expected * 0.8 else None, "eph": self.eph}
-        current = findings.evaluate(snaps, self.cfg, ctx) + homeban.rule(snaps, self.cfg, {"home": homeban.load(self.conn), "now": ts})
+        current = findings.evaluate(snaps, self.cfg, ctx) + homeban.rule(snaps, self.cfg, {"home": homeban.load(self.conn), "now": ts}) \
+            + banhealth.rule(snaps, self.cfg, {"now": ts})
         for change, f in db.reconcile_findings(self.conn, self.host, ts, current):
             if change == "opened":
                 db.add_event(self.conn, self.host, ts, "home_ban" if f.rule == homeban.RULE else "finding_opened", f.title,

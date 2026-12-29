@@ -199,7 +199,7 @@ class Box:
         (self.dir / "sets").write_text(json.dumps(SETS))
         self._program("cscli", f'''echo "cscli $*" >> {self.log}
 [ -f {self.dir}/broken ] && {{ echo 'level=fatal msg="unable to retrieve decisions: connection refused"' >&2; exit 1; }}
-case "$1 $2" in "decisions list") cat {self.dir}/decisions;; "allowlists list") cat {self.dir}/allow;; *) exit 9;; esac''')
+case "$1 $2" in "decisions list") cat {self.dir}/decisions;; "allowlists list") cat {self.dir}/allow;; "bouncers list") echo "[]";; *) exit 9;; esac''')
         if nft:
             self._program("nft", f'''echo "nft $*" >> {self.log}
 [ "$1" = "-j" ] && {{ cat {self.dir}/sets; exit 0; }}
@@ -282,8 +282,8 @@ def test_home_ranges_are_asked_both_ways(box):
     box.decisions([alert(HOME)])
     (f,) = bans(run(s.collect()), told("1.2.0.0/16"))
     assert HOME in f.title and "can't tell" in f.detail
-    assert [c for c in box.calls() if "decisions" in c] == ["cscli decisions list --range 1.2.0.0/16 -o json",
-                                                            "cscli decisions list --range 1.2.0.0/16 --contained -o json"]
+    assert [c for c in box.calls() if "--range" in c] == ["cscli decisions list --range 1.2.0.0/16 -o json",
+                                                          "cscli decisions list --range 1.2.0.0/16 --contained -o json"]
 
 
 def test_cscli_runs_rarely_and_at_once_when_the_firewall_changes(box):
@@ -292,10 +292,10 @@ def test_cscli_runs_rarely_and_at_once_when_the_firewall_changes(box):
     run(s.collect())
     n = len(box.calls())
     run(s.collect())
-    assert len(box.calls()) == n and len(box.calls("nft")) > 2
+    assert len(box.calls()) == n == 4 and len(box.calls("nft")) > 2
     box.blocked(("crowdsec-blacklists-CAPI", HOME))
     run(s.collect())
-    assert len(box.calls()) == 2 * n
+    assert len(box.calls()) == n + 2                    # the home address and the allowlists again; not every ban and the bouncers
 
 
 def test_a_failed_read_does_not_end_a_ban(box):

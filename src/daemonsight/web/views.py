@@ -8,7 +8,8 @@ import time
 from urllib.parse import quote, urlsplit
 from dataclasses import replace
 
-from .. import db, distro, findings as rules, home, homeban, hub, outside as outside_mod, settings, shodan as shodan_mod
+from .. import banhealth, db, distro, findings as rules, home, homeban, hub, outside as outside_mod, settings, shodan as shodan_mod
+from ..collector.sources import crowdsec as crowdsec_source
 from ..collector.sources.caddy import is_local
 from .. import cve as _cve  # noqa: F401 (package)
 from ..cve import exposure as cve_exposure, feeds as cve_feeds, match as cve_match, priority, priority_fetch, store as cve_store, ubuntu as cve_ubuntu
@@ -882,9 +883,54 @@ def _home_card(conn, cfg: Config, snaps) -> dict:
     return {"addresses": told["addresses"], "names": list(told["names"]), "rows": rows, "history": history}
 
 
+def _protection(snaps, now: float) -> dict:
+    """The programs that ban here, whether they run, and CrowdSec's bouncers."""
+    states = banhealth.states(snaps)
+    f2b, cs = _snap_data(snaps, "fail2ban"), _snap_data(snaps, "crowdsec")
+    rows = []
+
+    def row(name: str, state: dict | None, does: str) -> None:
+        if state["up"]:
+            rows.append({"name": name, "does": does, "ok": True, "state": "Running"})
+        else:
+            word = "Turned off" if state.get("enabled") in banhealth.OFF else "Failed" if state["active"] == "failed" else \
+                "Keeps trying to start" if state["active"] == "activating" else "Stopped"
+            rows.append({"name": name, "does": does, "ok": False, "state": f"{word}, seen since {fmt_when(state['down_since'])}" if state.get("down_since") else word})
+
+    if f2b is not None:
+        rows.append({"name": "fail2ban", "does": "Reads logs and bans", "ok": True, "state": "Running"})
+    elif states["fail2ban"]:
+        row("fail2ban", states["fail2ban"], "Reads logs and bans")
+    if cs is not None and "service" in cs:
+        if states["crowdsec"]:
+            row("CrowdSec", states["crowdsec"], "Reads logs and decides who to ban")
+        else:
+            rows.append({"name": "CrowdSec", "does": "Reads logs and decides who to ban", "ok": None, "state": "Unknown: systemd has no crowdsec.service here"})
+        if states["firewall_bouncer"]:
+            row("CrowdSec firewall bouncer", states["firewall_bouncer"], "Puts CrowdSec's bans in the firewall")
+            if states["firewall_bouncer"]["up"] and cs.get("table_gone") is not None:
+                rows[-1].update(ok=False, state="Running, but its nftables table is gone")
+    bouncers = []
+    for b in (cs or {}).get("bouncers") or []:
+        reads = "daemonsight" in (b["name"] + b["type"]).lower()
+        works = crowdsec_source.enforces(b, now)
+        bouncers.append({"name": b["name"], "type": b["type"] or "—", "ip": b["ip"] or "—", "ok": True if works else None if reads else False,
+                         "pull": b["last_pull"] or 0, "when": fmt_when(b["last_pull"]) if b["last_pull"] else "Never",
+                         "state": "Revoked" if b["revoked"] else "Only reads" if reads else "Working" if works else "No request for over an hour"})
+    note = None
+    if cs is not None:
+        note = ("This host's collector is too old to read CrowdSec's bans and bouncers. Update it." if "bouncers" not in cs else
+                f"Can't read them: {cs['list_error']}" if cs.get("list_error") else
+                "This machine sends to a Local API elsewhere, which has the list of bouncers." if cs.get("remote_api") else
+                "None is registered, so CrowdSec's bans aren't enforced." if not bouncers else None)
+    return {"rows": rows, "bouncers": bouncers, "crowdsec": cs is not None, "note": note, "unguarded": bouncers == [] and note is not None and (cs or {}).get("bouncers") == [] and not cs.get("list_error"),
+            "read": fmt_when(cs["listed_at"]) if cs and cs.get("listed_at") else None}
+
+
 def jails(conn, cfg: Config) -> dict:
     snaps = db.get_snapshots(conn, cfg.host_id)
-    f2b = _snap_data(snaps, "fail2ban")
+    now = time.time()
+    f2b, cs = _snap_data(snaps, "fail2ban"), _snap_data(snaps, "crowdsec")
     rows, bans = [], []
     for j in (f2b or {}).get("jails", []):
         if j["backend"] == "systemd":
@@ -903,7 +949,12 @@ def jails(conn, cfg: Config) -> dict:
             "src": prov.jail(j),
         })
         for b in j["bans"]:
-            bans.append({"jail": j["name"], **b})
+            bans.append({"by": f"fail2ban, jail {j['name']}", **b})
+    listed = (cs or {}).get("all") or {"rows": [], "count": 0, "more": False}
+    for b in listed["rows"]:
+        if b["until"] is None or b["until"] > now:
+            bans.append({"by": f"CrowdSec{'' if b['type'] == 'ban' else ' (' + b['type'] + ')'}, {b['scenario'] or 'no scenario'}", "ip": b["value"],
+                         "banned_at": None, "until": fmt_when(b["until"]) if b["until"] else None})
     coverage = []
     jl = (f2b or {}).get("jails", [])
     seen = set()
@@ -923,8 +974,10 @@ def jails(conn, cfg: Config) -> dict:
         "jails": rows, "bans": bans, "coverage": coverage,
         "f2b_state": _source_state(snaps, "fail2ban"),
         "home": _home_card(conn, cfg, snaps),
+        "protection": _protection(snaps, now),
+        "bans_hidden": max(listed["count"] - len(listed["rows"]), 0), "bans_more": listed["more"],
         "public_host": rules.host_is_public(_snap_data(snaps, "ports")),
-        "src": {"fail2ban": prov.section("fail2ban", cfg), "home": prov.section("home", cfg), "ports": prov.section("ports", cfg)},
+        "src": {"fail2ban": prov.section("fail2ban", cfg), "bans": prov.section("bans", cfg), "home": prov.section("home", cfg), "ports": prov.section("ports", cfg)},
     }
 
 

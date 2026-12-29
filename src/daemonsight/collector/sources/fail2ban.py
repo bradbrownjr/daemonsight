@@ -23,8 +23,10 @@ import io
 import os
 import pickle
 import re
+import time
 
 from . import Source, SourceUnavailable
+from .service import Watch
 
 END = b"<F2B_END_COMMAND>"
 CLOSE = b"<F2B_CLOSE_COMMAND>"
@@ -75,7 +77,7 @@ class Fail2banClient:
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(self.path, limit=MAX_REPLY), self.timeout)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ConnectionRefusedError) as exc:      # refused: a socket file left by a server that died
             raise SourceUnavailable("fail2ban is not running (no control socket)") from exc
         except PermissionError as exc:
             raise PermissionError(f"Can't open {self.path}; the collector must run as root") from exc
@@ -176,9 +178,20 @@ class Fail2banSource(Source):
     def __init__(self, interval: int = 60, socket_path: str = "/var/run/fail2ban/fail2ban.sock"):
         self.interval = interval
         self.client = Fail2banClient(socket_path)
+        self.watch = Watch("fail2ban.service")
+
+    def restore(self, data: dict | None) -> None:
+        self.watch.restore((data or {}).get("service"))
 
     async def collect(self) -> dict:
-        version, status = await self.client.session([["version"], ["status"]])
+        try:
+            version, status = await self.client.session([["version"], ["status"]])
+        except SourceUnavailable as exc:
+            service = await self.watch.read(time.time())
+            if service is None:
+                raise
+            raise SourceUnavailable("fail2ban is installed but not running." if not service["up"] else str(exc), service=service) from exc
+        self.watch.since = None
         if isinstance(status, Exception):
             raise Fail2banError(str(status))
         names = [j.strip() for j in str(pairs(status).get("Jail list", "")).split(",") if j.strip()]

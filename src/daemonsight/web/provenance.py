@@ -26,6 +26,8 @@ SECTION_READ = {
     "docker": "Docker Engine API on the Docker socket, GET requests only",
     "caddy": "Caddy admin API: GET /config/ and GET /reverse_proxy/upstreams",
     "fail2ban": "fail2ban control socket: status, status <jail> and get <jail> commands",
+    "bans": "The state of fail2ban.service, crowdsec.service and crowdsec-firewall-bouncer.service (systemctl show), the fail2ban control "
+            "socket, cscli decisions list and cscli bouncers list, and nft list tables",
     "home": "The home address from the hub, compared with fail2ban's bans and ignoreip, with cscli decisions list and cscli allowlists list, "
             "and with the CrowdSec bouncer's sets in nftables",
     "firewall": "iptables-save and ip6tables-save, and nft -j list ruleset for native nft tables",
@@ -190,7 +192,7 @@ PACKAGES_READ_DNF = ("dnf check-upgrade -C --json (and --security), rpm -q, dnf 
 
 SECTION_TITLE = {
     "system": "System health", "systemd": "systemd services", "ports": "Listening sockets",
-    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "home": "Home address", "firewall": "Firewall", "packages": "Packages",
+    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "bans": "Bans", "home": "Home address", "firewall": "Firewall", "packages": "Packages",
     "findings": "Findings", "events": "Recent changes", "cve": "Vulnerabilities",
 }
 
@@ -259,6 +261,10 @@ def section(source: str, cfg: Config, extra: dict | None = None) -> dict:
     elif source == "fail2ban":
         entries = [file("Socket", cfg.collector.fail2ban_socket), cmd("Jails", "sudo fail2ban-client status"),
                    cmd("Jail configuration", "ls /etc/fail2ban/jail.local /etc/fail2ban/jail.d/")]
+    elif source == "bans":
+        entries = [cmd("Services", "systemctl status fail2ban crowdsec crowdsec-firewall-bouncer"), cmd("CrowdSec's bans", "sudo cscli decisions list"),
+                   cmd("With its shared blocklist", "sudo cscli decisions list --all"), cmd("CrowdSec's bouncers", "sudo cscli bouncers list"),
+                   cmd("fail2ban's bans", "sudo fail2ban-client banned")]
     elif source == "home":
         entries = [cmd("CrowdSec bans", "sudo cscli decisions list"), cmd("CrowdSec allowlists", "sudo cscli allowlists list"),
                    cmd("The bouncer's sets", "sudo nft -t list sets"), cmd("fail2ban's list, per jail", "sudo fail2ban-client get sshd ignoreip")]
@@ -511,7 +517,7 @@ def forward(f: dict) -> dict:
 
 
 PAGE_NAME = {"/": "Overview", "/exposure": "Exposure", "/routes": "Routes", "/services": "Services",
-             "/fail2ban": "fail2ban", "/packages": "Packages", "/vulnerabilities": "Vulnerabilities",
+             "/fail2ban": "Bans", "/packages": "Packages", "/vulnerabilities": "Vulnerabilities",
              "/disks": "Array & disks", "/containers": "Containers", "/docker": "Docker storage", "/images": "Container images", "/vms": "VMs", "/notifications": "Notifications",
              "/firewall": "Firewall", "/alerts": "Alerts", "/vpn": "VPN", "/network": "Gateways & interfaces", "/devices": "Devices", "/wifi": "Wi-Fi"}
 
@@ -539,7 +545,7 @@ def finding(rule: str, link_href: str | None) -> dict:
         panel["entries"].insert(0, {"kind": "url", "label": "Rule", "text": f"{rule} in DESIGN.md",
                                     "href": "https://github.com/bradbrownjr/daemonsight/blob/main/docs/DESIGN.md#findings"})
         return panel
-    src = RULE_SOURCE.get(rule.split(".", 1)[0], "findings")
+    src = "bans" if rule in ("ban.stopped", "ban.no_bouncer") else RULE_SOURCE.get(rule.split(".", 1)[0], "findings")
     entries = [{"kind": "url", "label": "Rule", "text": f"{rule} in DESIGN.md",
                 "href": "https://github.com/bradbrownjr/daemonsight/blob/main/docs/DESIGN.md#findings"}]
     if link_href:

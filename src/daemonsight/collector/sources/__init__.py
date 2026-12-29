@@ -6,8 +6,12 @@ from __future__ import annotations
 class SourceUnavailable(Exception):
     """The thing this source reads is not on this host (no Docker, for example).
 
-    Not an error: the snapshot is stored with available=False and a reason.
+    Not an error: the snapshot is stored with available=False and a reason, and with `data` when there is more to say.
     """
+
+    def __init__(self, reason: str, **data):
+        super().__init__(reason)
+        self.data = data
 
 
 class Source:

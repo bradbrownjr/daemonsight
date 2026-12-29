@@ -171,7 +171,15 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
 - **A message from the host itself.** A host that bans your home can't reach a hub there. It can tell you directly through an Ntfy, Slack or
   Discord channel you allow for that.
 - **Before it happens.** A Medium finding when your address isn't on fail2ban's `ignoreip` or a CrowdSec allowlist, or an old one is.
-- **History.** Every ban of your home address stays on the host's fail2ban page.
+- **History.** Every ban of your home address stays on the host's Bans page.
+
+## fail2ban and CrowdSec on your hosts
+
+- **Current bans in one table.** The Bans page lists what fail2ban and CrowdSec are banning, with the jail or scenario and when each ban ends.
+- **Told when one stops.** A High finding when fail2ban, CrowdSec or its firewall bouncer is installed but not running, with the command that
+  starts it. Medium when someone turned it off.
+- **CrowdSec that blocks nothing.** CrowdSec only decides who to ban. You are told when it has no bouncer, when its bouncers stop asking for
+  bans, and when a firewall reload has wiped the bouncer's rules.
 
 ## OPNsense and CrowdSec
 
