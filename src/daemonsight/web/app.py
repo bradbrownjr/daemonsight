@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 import sqlite3
 import time
 import unicodedata
@@ -21,11 +22,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import config as config_mod, db, full_version, home, hub, settings, shodan
+from .. import access, config as config_mod, db, full_version, home, hub, settings, shodan
 from ..config import Config
 from ..remote.client import Net
 from ..notify import channels as notify_channels, schedule
-from . import github_views, image_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
+from . import access_views, github_views, image_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
 from .auth import PasswordStore, RateLimiter
 
 log = logging.getLogger("daemonsight.auth")
@@ -414,7 +415,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                   "github": github_views.PAGE_FUNCS}
     KIND_TEMPLATE_PREFIX = {"unraid": "unraid_", "opnsense": "opn_", "unifi": "unifi_", "github": "gh_"}
     pages = {"overview": views.overview, "exposure": views.exposure, "routes": views.routes,
-             "services": views.services, "fail2ban": views.jails, "packages": views.packages,
+             "services": views.services, "fail2ban": views.jails, "access": access_views.access_page, "packages": views.packages,
              "vulnerabilities": views.vulnerabilities}
     if cfg.hub.enabled:     # the package lists are sent to a hub; a standalone host has no matching to show
         pages["images"] = image_views.host_images
@@ -600,6 +601,33 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                     flash(request, f"Accepted: {item['title']}")
             return RedirectResponse(back, status_code=303)
 
+        @app.post("/h/{host}/keys/name")
+        async def name_key(request: Request, host: str, fp: str = Form(""), name: str = Form(""), row: str = Form("")):
+            """Name an SSH key found on this host, by its fingerprint. The name shows on every host and makes the key known,
+            so a "new key" finding for it goes away. An empty name takes it off."""
+            try:
+                finding_post(request, host, "")
+            except HTTPException as exc:
+                if exc.status_code == 403:
+                    return PlainTextResponse(exc.detail, status_code=403)
+                raise
+            kept = access.clean_name(name) if name.strip() else None
+            if not access.FP.match(fp) or not hub_conn.execute(
+                    "SELECT 1 FROM access_seen WHERE host = ? AND kind = 'key' AND item = ?", (host, fp)).fetchone():
+                flash(request, "That key was not found.", error=True)
+            elif name.strip() and kept is None:
+                flash(request, f"A name can have up to {access.NAME_MAX} characters.", error=True)
+            else:
+                now = time.time()
+                access.set_name(hub_conn, fp, kept, now)
+                for r in hub_conn.execute("SELECT DISTINCT host FROM access_seen WHERE kind = 'key' AND item = ?", (fp,)).fetchall():
+                    access.check(hub_conn, views.host_config(hub_conn, live(hub_conn), r["host"]), r["host"], now)
+                log.info("SSH key %s %s by %s from %s", fp, "named" if kept else "unnamed", request.session.get("user") or "admin",
+                         request.client.host if request.client else "?")
+                flash(request, f"Named the key {kept}." if kept else "Removed the key's name.")
+            anchor = row if re.fullmatch(r"key-[A-Za-z0-9_.-]{1,120}", row) else "keys"
+            return RedirectResponse(f"/h/{host}/access#{anchor}", status_code=303)
+
         @app.post("/h/{host}/findings/unaccept")
         async def unaccept_finding(request: Request, host: str, rule: str = Form(""), key: str = Form(""),
                                    next: str = Form("")):
@@ -705,7 +733,9 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
             log.info("Stale upload from %s (%s): seq %d, already at %d", client, row["id"], up.seq, row["last_seq"])
             return JSONResponse({"last_seq": row["last_seq"]}, status_code=409)
         target = hub.store(conn, row, up, time.time(), client)
-        reply = {"last_seq": up.seq}
+        if any(s.source == access.SOURCE for s in up.snapshots):
+            access.check(conn, views.host_config(conn, settings.effective(cfg, conn), row["id"]), row["id"], time.time())
+        reply = {"last_seq": up.seq, "takes": list(hub.TAKES)}
         if target:
             reply["update_to"] = target
         # The home address to check for, and, for a host that a ban of it would cut off, the channels it may use then.

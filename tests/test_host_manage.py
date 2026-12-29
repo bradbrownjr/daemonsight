@@ -53,6 +53,7 @@ def seed(conn, cve_path, host):
     conn.execute("INSERT INTO events (host, ts, kind, title) VALUES (?, 1, 'x', 'e')", (host,))
     conn.execute("INSERT INTO accepted (host, rule, key, fingerprint, note, accepted_at, accepted_by) "
                  "VALUES (?, 'r', 'k', 'f', 'n', 1, 'admin')", (host,))
+    conn.execute("INSERT INTO access_seen (host, kind, who, item, first_seen) VALUES (?, 'key', 'bob', 'f', 1)", (host,))
     cve = cve_store.connect(cve_path)
     cve.execute("INSERT INTO match (host, source, cve, state) VALUES (?, 'deb', 'CVE-2026-0001', 'fix')", (host,))
     cve.execute("INSERT INTO matched (host) VALUES (?)", (host,))
@@ -215,7 +216,7 @@ def test_remove_deletes_exactly_what_is_listed(c, conn, hub_cfg):
     seed(conn, path, "web1")
     seed(conn, path, "web2")
     page = c.get("/hosts/web1/manage/remove").text
-    for label in ("Snapshots", "Metric points", "Findings", "Events", "Accepted findings", "CVE matches", "Upload token"):
+    for label in ("Snapshots", "Metric points", "Findings", "Events", "Accepted findings", "SSH keys and root rights seen", "CVE matches", "Upload token"):
         assert label in page
     before_other = rows(conn, path, "web2")
     assert c.post("/hosts/web1/remove", data={"confirm": "web1"}, headers=CROSS).status_code == 403
@@ -232,7 +233,7 @@ def test_remove_deletes_exactly_what_is_listed(c, conn, hub_cfg):
     assert "Host removed: web1" in titles(conn)
     # the tables it clears are the ones the page lists, plus the CVE matches
     assert [l for l, _ in hub.data_counts(conn, "web2", path)] == [
-        "Snapshots", "Metric points", "Findings", "Events", "Accepted findings", "CVE matches"]
+        "Snapshots", "Metric points", "Findings", "Events", "Accepted findings", "SSH keys and root rights seen", "CVE matches"]
 
 
 def test_remove_without_a_cve_db(c, conn, hub_cfg):

@@ -113,6 +113,26 @@ def host_exposure(conn, cfg, host: str) -> Exposure:
     return Exposure(False, "no listener is reachable from the internet and no firewall forward leads to it")
 
 
+def port_reach(conn, cfg, host: str, ports: set[int]) -> str | None:
+    """How the internet reaches one of these TCP ports of a host with a collector, as a sentence fragment, or None when it doesn't as
+    far as the data says. The same tests as host_exposure, for the ports asked about."""
+    from .. import db, findings as rules
+    from ..remote import opnsense as opn_mod
+    snaps = db.get_snapshots(conn, host)
+    data = _ok_data(snaps, "ports")
+    if data is None:
+        return None
+    for r in rules.public_listeners(snaps, {}):
+        if r["proto"] == "tcp" and r["port"] in ports and rules.upstream_allows(cfg, "tcp", r["port"]) \
+                and rules.firewall_state(snaps, "tcp", r["port"], r["addresses"])["state"] not in ("blocked", "forwarded"):
+            return f"port {r['port']} listens on a public address"
+    own = {a["ip"] for a in data.get("addresses", []) if isinstance(a, dict) and a.get("ip")}
+    for (proto, port), via in sorted(opn_mod.reach_by_listener(conn, own).items() if own else ()):
+        if proto == "tcp" and port in ports:
+            return f"port {port} is reached through {_forward_text(via[0])}"
+    return None
+
+
 # --- a container image -------------------------------------------------------------------------------------------------------
 
 def _address_of(conn, host: str) -> str | None:

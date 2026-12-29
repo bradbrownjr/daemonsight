@@ -181,6 +181,16 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
 - **CrowdSec that blocks nothing.** CrowdSec only decides who to ban. You are told when it has no bouncer, when its bouncers stop asking for
   bans, and when a firewall reload has wiped the bouncer's rules.
 
+## Who can get in
+
+- **The SSH settings really in effect.** An included file can overrule the main one. You see whether passwords and root sign-in are on, for
+  which accounts, and which file and line says so. High when the internet can reach it.
+- **Every SSH key, with a name you give it.** The Access page lists which keys open which accounts and when each was last used. Name a key once
+  and every host shows the name.
+- **New keys and new root rights.** High when an unknown key opens an account that can become root, or when an account gets full sudo.
+  What is there on the first read isn't news.
+- **Unused keys.** A Low finding for a key that hasn't signed in for 90 days.
+
 ## OPNsense and CrowdSec
 
 - **Read over its API.** The hub polls an OPNsense firewall with a dedicated

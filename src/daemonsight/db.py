@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
@@ -242,6 +242,26 @@ CREATE TABLE IF NOT EXISTS notify_events (
     next_try    REAL NOT NULL DEFAULT 0,
     sent_at     REAL
 );
+-- The SSH keys and the root rights seen on each host (access.py), so a new one can be told from an old one. `kind` is key
+-- (who: the account, item: the fingerprint), root (who: the account, item: full or limited) or read (who: keys or sudo; there
+-- once that has been read in full, which makes what was there at the time known). `known`: no "new" finding for it.
+CREATE TABLE IF NOT EXISTS access_seen (
+    host       TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    who        TEXT NOT NULL,
+    item       TEXT NOT NULL,
+    first_seen REAL NOT NULL,
+    used_at    REAL,
+    known      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (host, kind, who, item)
+);
+
+-- The owner's names for SSH keys, by fingerprint: one name for a key wherever it is found.
+CREATE TABLE IF NOT EXISTS key_names (
+    fp       TEXT PRIMARY KEY,
+    name     TEXT NOT NULL,
+    named_at REAL NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS notify_events_once
     ON notify_events (channel_id, host, rule, key, first_seen, kind, severity);
 CREATE INDEX IF NOT EXISTS notify_events_pending ON notify_events (channel_id, state);
@@ -330,6 +350,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         # Version 13 channels have no host_use (a host's own message when it is cut off, schema 14).
         if "host_use" not in {r[1] for r in conn.execute("PRAGMA table_info(notify_channels)")}:
             conn.execute("ALTER TABLE notify_channels ADD COLUMN host_use INTEGER NOT NULL DEFAULT 0")
+        # Version 14 databases have no access_seen or key_names (the script above created them, schema 15).
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

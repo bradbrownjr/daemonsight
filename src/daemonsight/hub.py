@@ -31,12 +31,15 @@ log = logging.getLogger("daemonsight.hub")
 # remote.* (a system the hub reads over its API is unreachable), unraid.*
 # opnsense.* and unifi.* (what the hub reads from an Unraid server, an OPNsense
 # firewall or a UniFi controller), docker.* (an Unraid server's Docker reader), crowdsec.* (bans on a firewall's CrowdSec) and outside.*
-# (what Shodan's InternetDB says the internet sees).
-HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.")
+# (what Shodan's InternetDB says the internet sees). access.* (SSH keys, SSH settings and root rights, access.py) needs the hub's memory.
+HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "access.")
 # The package list is not a snapshot source: see InventoryIn. Nor is the container images' package lists: see DockerImagesIn.
 INVENTORY = "inventory"
 DOCKER_IMAGES = "docker_images"
-SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec")
+SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec", "access")
+# Sources added since the hub began naming what it takes: a collector sends one only to a hub that lists it in its reply ("takes"),
+# because a hub refuses a whole upload over a source it doesn't know.
+TAKES = ("access",)
 SILENT_AFTER_INTERVALS = 3
 SKEW_SECONDS = 300
 
@@ -52,6 +55,7 @@ SOURCE_SHAPE: dict[str, dict[str, type]] = {
     "firewall": {"input": list, "forwards": list},
     "packages": {"updates": list},
     "crowdsec": {"checked": list, "bans": list},
+    "access": {"ssh": dict, "accounts": list, "keys": list, "roots": list},
 }
 TEXT_LISTS = {("crowdsec", "checked")}      # the lists above that hold text (here the home addresses), not objects
 
@@ -141,7 +145,7 @@ class FindingIn(_Model):
     @classmethod
     def _not_hub_rule(cls, v: str) -> str:
         if v.startswith(HUB_RULES):
-            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.*, github.*, home.* and outside.* findings belong to the hub")
+            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.*, github.*, home.*, access.* and outside.* findings belong to the hub")
         return v
 
 
@@ -388,7 +392,7 @@ def add_host(conn, host_id: str) -> str:
 
 
 # Tables with a `host` column in the hub's database; removing a host deletes its rows from each.
-PURGE_TABLES = ("snapshots", "metrics", "findings", "events", "accepted")
+PURGE_TABLES = ("snapshots", "metrics", "findings", "events", "accepted", "access_seen")
 
 
 def revoke_host(conn, host_id: str, purge: bool = False, data_dir=None, cve_path=None) -> bool:
@@ -424,7 +428,7 @@ def forget_cves(cve_path, host_id: str) -> int:
 def data_counts(conn, host_id: str, cve_path=None) -> list[tuple[str, int]]:
     """What removing a host deletes, as (label, rows): the tables `revoke_host(purge=True)` clears."""
     labels = {"snapshots": "Snapshots", "metrics": "Metric points", "findings": "Findings",
-              "events": "Events", "accepted": "Accepted findings"}
+              "events": "Events", "accepted": "Accepted findings", "access_seen": "SSH keys and root rights seen"}
     out = [(labels[t], conn.execute(f"SELECT COUNT(*) FROM {t} WHERE host = ?", (host_id,)).fetchone()[0])  # noqa: S608
            for t in PURGE_TABLES]
     n = 0

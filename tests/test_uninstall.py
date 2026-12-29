@@ -54,7 +54,7 @@ def test_only_the_pending_host_is_told_to_uninstall(hub_cfg, conn):
     assert "uninstall" not in post(c, body("alpha", seq=1), t1).json()
     hub.request_uninstall(conn, "alpha", time.time())
     r = post(c, body("alpha", seq=2), t1).json()
-    assert r["last_seq"] == 2 and r["uninstall"] is True and set(r) == {"last_seq", "uninstall", "home"}
+    assert r["last_seq"] == 2 and r["uninstall"] is True and set(r) == {"last_seq", "takes", "uninstall", "home"}
     assert "uninstall" not in post(c, body("beta", seq=1), t2).json()   # another host is not asked
     hub.cancel_uninstall(conn, "alpha")
     assert "uninstall" not in post(c, body("alpha", seq=3), t1).json()

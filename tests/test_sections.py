@@ -9,7 +9,7 @@ from .test_hub import hub_cfg, token  # noqa: F401 (fixtures)
 from .test_remote import KEY
 from .test_web import client, login, seeded  # noqa: F401 (fixture)
 
-PAGE_KEYS = {"": {"overview", "exposure", "routes", "services", "images", "packages", "vulnerabilities", "fail2ban", "report"},
+PAGE_KEYS = {"": {"overview", "exposure", "routes", "services", "images", "packages", "vulnerabilities", "fail2ban", "access", "report"},
              "unraid": {"overview", "disks", "containers", "docker", "images", "vms", "notifications", "report"},
              "opnsense": {"overview", "firewall", "vpn", "network", "report"},
              "unifi": {"overview", "devices", "wifi", "report"},

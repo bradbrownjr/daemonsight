@@ -19,6 +19,7 @@ SECTIONS: dict[str, dict[str, list[tuple[str, str]]]] = {
                      ("reboot", "Reboot and restarts"), ("auto", "Automatic updates"), ("lists", "Package lists")],
         "vulnerabilities": [("summary", "This host"), ("packages", "Packages"), ("outside", "Not checked"), ("feeds", "Data feeds")],
         "fail2ban": [("protection", "What bans here"), ("jails", "Jails"), ("coverage", "Public services and their jails"), ("bans", "Banned now"), ("home", "Your home address")],
+        "access": [("ssh", "SSH sign-in"), ("keys", "SSH keys"), ("root", "Who can act as root")],
         "report": [("steps", "Steps"), ("decide", "Decide"), ("all", "All findings"), ("accepted", "Accepted")],
     },
     "unraid": {
