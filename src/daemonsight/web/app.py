@@ -21,10 +21,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import config as config_mod, db, full_version, hub, settings, shodan
+from .. import config as config_mod, db, full_version, home, hub, settings, shodan
 from ..config import Config
 from ..remote.client import Net
-from ..notify import schedule
+from ..notify import channels as notify_channels, schedule
 from . import github_views, image_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
 from .auth import PasswordStore, RateLimiter
 
@@ -46,7 +46,7 @@ def _safe_next(value: str | None) -> str:
 
 
 def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | None = None,
-               cve_client=None, remote_net: Net | None = None, outside_client=None) -> FastAPI:
+               cve_client=None, remote_net: Net | None = None, outside_client=None, home_client=None) -> FastAPI:
     if secret is None:
         secret = Path(cfg.web.secret_file).read_text().strip()
     if len(secret) < 32:
@@ -69,6 +69,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
             tasks.append(asyncio.create_task(_hub_chores(hub_conn, cfg, config_file)))
             tasks.append(asyncio.create_task(cve_run.loop(cfg, hub_conn, cve_client)))
             tasks.append(asyncio.create_task(outside_chore.loop(cfg, hub_conn, outside_client)))
+            tasks.append(asyncio.create_task(home.loop(cfg, hub_conn, home_client)))
             tasks.append(asyncio.create_task(remote_poll.loop(cfg, hub_conn, net)))
             tasks.append(asyncio.create_task(notify_engine.loop(cfg, hub_conn, net)))
         yield
@@ -236,6 +237,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                "shodan": {"saved": shodan.key_saved(cfg), "path": str(cfg.shodan_key_path)},
                "can_edit": can_edit, "config_path": str(file_path), "errors": errors or {},
                "posted": posted or {}, "problems": problems or [], "events": events, "no_filter": True, "host": None,
+               "home": views.home_status(conn, cfg) if conn is not None else None,
                "notify": notify_routes.channel_rows(conn, cfg) if conn is not None and can_edit else [],
                "tz": schedule.hub_zone()[1]}
         return render(request, "settings.html", {"page": "settings", "v": ctx}, status)
@@ -634,7 +636,7 @@ async def _hub_chores(conn, cfg: Config, config_file: Path | None) -> None:
         now = time.time()
         try:
             live = settings.effective(cfg, conn)
-            hub.check_silent(conn, now)
+            hub.check_silent(conn, now, home_items=live.home.addresses)
             if now - last_prune > 3600:
                 r = live.retention
                 db.prune(conn, now, live.metrics_hours, r.events_days, r.resolved_findings_days)
@@ -706,6 +708,10 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
         reply = {"last_seq": up.seq}
         if target:
             reply["update_to"] = target
+        # The home address to check for, and, for a host that a ban of it would cut off, the channels it may use then.
+        reply["home"] = home.for_host(conn, cfg, client)
+        if reply["home"]["remote"]:
+            reply["cutoff"] = notify_channels.for_hosts(conn, cfg.data_dir)
         # Image package lists the hub got only a hash of and holds no list for: the collector sends them in full next time.
         if up.docker_images is not None:
             wanted = hub.docker_images_missing(conn, row["id"])

@@ -28,9 +28,9 @@ from pathlib import Path
 
 import httpx
 
-from .. import db, full_version
+from .. import db, full_version, homeban
 from ..config import Config
-from . import remote_uninstall, remote_update
+from . import cutoff, remote_uninstall, remote_update
 
 log = logging.getLogger("daemonsight.upload")
 
@@ -175,7 +175,7 @@ def build(conn, cfg: Config, eph: tuple[int, int], max_interval: float,
 
     rows_all = conn.execute("SELECT * FROM snapshots WHERE host = ?", (host,)).fetchall()
     snaps = [s for s in rows_all
-             if s["source"] not in OWN_FIELD and s["taken_at"] != _meta_float(conn, f"upload.snap.{s['source']}")]
+             if s["source"] not in OWN_FIELD and (s["source"] != "crowdsec" or homeban.load(conn) is not None) and s["taken_at"] != _meta_float(conn, f"upload.snap.{s['source']}")]
     rows = conn.execute("SELECT rowid, ts, name, value FROM metrics WHERE host = ? AND rowid > ? "
                         "ORDER BY rowid LIMIT ?", (host, metric_row, MAX_METRICS + 1)).fetchall()
     more = len(rows) > MAX_METRICS
@@ -254,6 +254,20 @@ class Uploader:
                 self._asked_at[i] = now
         self._resend = frozenset(asked)
         self._asked_at = {k: v for k, v in self._asked_at.items() if now - v < 3600}
+
+    def _home(self, reply) -> None:
+        """Keep the home address the hub sent, and the channels this host may use when it is cut off. A hub that sends neither
+        (an older one) gets no `crowdsec` snapshot either: it would refuse the whole upload over a source it doesn't know."""
+        try:
+            data = reply.json()
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            homeban.save(self.conn, homeban.clean(data.get("home")))
+            try:
+                cutoff.save(self.cfg.data_dir, cutoff.clean(data.get("cutoff")))
+            except OSError as exc:
+                log.warning("could not save the channels for a cut-off: %s", exc.strerror)
 
     def _hub_asks(self, reply) -> None:
         """Act on an update the hub's reply asks for, logging each change."""
@@ -356,6 +370,8 @@ class Uploader:
                 db.delete_meta(self.conn, "upload.rejected_at", "upload.rejected_status")
             log.debug("uploaded seq %d (%d bytes, %d metrics, %d events)", seq, len(body),
                       len(payload["metrics"]), len(payload["events"]))
+            async with self.lock:
+                self._home(r)
             self._hub_asks(r)
             self._hub_wants_lists(r)
             await self._hub_uninstall(r, seq)

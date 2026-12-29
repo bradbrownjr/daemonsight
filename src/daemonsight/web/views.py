@@ -8,12 +8,13 @@ import time
 from urllib.parse import quote, urlsplit
 from dataclasses import replace
 
-from .. import db, distro, findings as rules, hub, outside as outside_mod, shodan as shodan_mod
+from .. import db, distro, findings as rules, home, homeban, hub, outside as outside_mod, settings, shodan as shodan_mod
 from ..collector.sources.caddy import is_local
 from .. import cve as _cve  # noqa: F401 (package)
 from ..cve import exposure as cve_exposure, feeds as cve_feeds, match as cve_match, priority, priority_fetch, store as cve_store, ubuntu as cve_ubuntu
 from . import provenance as prov
 from ..config import Config, ExposureConfig
+from ..notify import channels
 
 SEVERITY_BADGE = {
     "critical": ("Critical", "bg-red text-red-fg"),
@@ -838,6 +839,49 @@ def routes(conn, cfg: Config) -> dict:
     }
 
 
+def home_status(conn, cfg: Config) -> dict | None:
+    """What each home name answers now, for the Settings page. None when no home address is set."""
+    items = settings.effective(cfg, conn).home.addresses
+    if not items:
+        return None
+    state = home.load(conn)
+    names = []
+    for n in home.names_in(items):
+        s = state["names"].get(n) or {}
+        names.append({"name": n, "addresses": s.get("addresses") or [], "ago": fmt_ago(s["ok_at"]) if s.get("ok_at") else None,
+                      "error": s.get("error")})
+    return {"names": names, "channels": [c["name"] for c in channels.all_channels(conn) if c["host_use"]]}
+
+
+def _home_card(conn, cfg: Config, snaps) -> dict:
+    """The home address on this host: bans now, the never-ban lists, and every earlier ban."""
+    # On a host's own page the hub's last word is in `meta`; on the hub it is worked out from the setting.
+    told = homeban.load(conn)
+    if told is None:
+        told = home.current(settings.effective(cfg, conn).home.addresses, home.load(conn))
+    f2b, cs = _snap_data(snaps, "fail2ban"), _snap_data(snaps, "crowdsec")
+    now = time.time()
+    rows = []
+    open_bans = [r for r in db.open_findings(conn, cfg.host_id) if r["rule"] == homeban.RULE]
+    if told["addresses"] and f2b:
+        lacking = [j["name"] for j in f2b.get("jails", []) if homeban.missing_from_jail(j, told)]
+        total = len(f2b.get("jails", []))
+        rows.append({"service": "fail2ban", "bans": [b["title"] for b in open_bans if b["key"].startswith("fail2ban|")], "unknown": None,
+                     "listed": not lacking, "list": "On every jail's ignoreip" if not lacking else
+                     f"Missing from ignoreip in {len(lacking)} of {total} jail{'' if total == 1 else 's'}"})
+    if told["addresses"] and cs:
+        lists = cs.get("allowlists")
+        lack = homeban.missing_from_allowlists(lists, told, now) if lists is not None else None
+        rows.append({"service": "CrowdSec", "bans": [b["title"] for b in open_bans if b["key"].startswith("crowdsec|")],
+                     "unknown": cs.get("error"), "listed": lack == [],
+                     "list": "Not read yet" if lack is None else "On an allowlist" if not lack else "On no allowlist"})
+    history = [{"title": r["title"].removeprefix("Resolved: "), "ended": r["kind"] == "home_unban", "sent": r["kind"] == "cutoff_sent",
+                "ts": r["ts"], "when": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(r["ts"]))}
+               for r in conn.execute("SELECT ts, kind, title FROM events WHERE host = ? AND kind IN ('home_ban', 'home_unban', 'cutoff_sent') "
+                                     "ORDER BY ts DESC, id DESC LIMIT 100", (cfg.host_id,))]
+    return {"addresses": told["addresses"], "names": list(told["names"]), "rows": rows, "history": history}
+
+
 def jails(conn, cfg: Config) -> dict:
     snaps = db.get_snapshots(conn, cfg.host_id)
     f2b = _snap_data(snaps, "fail2ban")
@@ -878,8 +922,9 @@ def jails(conn, cfg: Config) -> dict:
         "version": (f2b or {}).get("version"),
         "jails": rows, "bans": bans, "coverage": coverage,
         "f2b_state": _source_state(snaps, "fail2ban"),
+        "home": _home_card(conn, cfg, snaps),
         "public_host": rules.host_is_public(_snap_data(snaps, "ports")),
-        "src": {"fail2ban": prov.section("fail2ban", cfg), "ports": prov.section("ports", cfg)},
+        "src": {"fail2ban": prov.section("fail2ban", cfg), "home": prov.section("home", cfg), "ports": prov.section("ports", cfg)},
     }
 
 

@@ -157,6 +157,15 @@
       <label class="form-check"><input class="form-check-input" type="checkbox" name="deadline_reminders" value="on"{% if f.deadline_reminders %} checked{% endif %}><span class="form-check-label">Remind before and after a deadline</span></label>
       <div class="form-hint">Reminders use each finding's CISA BOD 26-04 timeline: a day before for 14- and 60-day items, 12 hours before for 3-day items, and once more when it passes. Digests always list resolved findings.</div>
     </div>
+    {% if kind != 'email' %}
+    <div class="mb-3">
+      <label class="form-check"><input class="form-check-input" type="checkbox" name="host_use" value="on"{% if f.host_use %} checked{% endif %}><span class="form-check-label">Hosts may use it when cut off</span></label>
+      {{ err('host_use') }}
+      <div class="form-hint">A host that bans your home address can't report to a hub at home. With this on, the host sends you one message itself.
+        Only hosts that report over the internet get this channel's {{ 'webhook URL' if kind in ('slack', 'discord') else 'topic and login' }}, kept in a file only root can read.
+        Anyone who breaks into such a host could post to this channel, so a separate one is safer. It can't be hosted at your home.</div>
+    </div>
+    {% endif %}
   </div>
   <div class="card-footer d-flex flex-wrap gap-2">
     <button type="submit" class="btn btn-primary">Save channel</button>

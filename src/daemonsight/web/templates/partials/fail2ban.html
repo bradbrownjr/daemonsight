@@ -88,5 +88,50 @@
   {% endif %}
   <div class="card-body text-secondary ds-nomatch">No addresses match the filter.</div>
 </section>
+
+<section class="card mt-4" id="home" aria-labelledby="home-title" data-section{% if not v.home.addresses and not v.home.history %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="home-title">Your home address</h2>{{ src("src-home", v.src.home) }}
+  </div>
+  {% if not v.home.addresses %}
+  <div class="card-body text-secondary">No home address is set, or it hasn't been looked up yet. Add it on the hub under Settings, Security checks, to be told when this host bans it.</div>
+  {% elif not v.home.rows %}
+  <div class="card-body text-secondary">Neither fail2ban nor CrowdSec was found on this host.</div>
+  {% else %}
+  <div class="card-body py-2 text-secondary">Checked for <span class="font-monospace">{{ v.home.addresses|join(', ') }}</span>{% if v.home.names %} ({{ v.home.names|join(', ') }}){% endif %}</div>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table">
+      <thead><tr><th>Service</th><th>Banned now</th><th>Never-ban list</th></tr></thead>
+      <tbody>
+        {% for r in v.home.rows %}
+        <tr>
+          <td data-label="Service"><strong>{{ r.service }}</strong></td>
+          <td data-label="Banned now">{% if r.bans %}{% for b in r.bans %}<div class="text-red">{{ b }}</div>{% endfor %}{% elif r.unknown %}<span class="text-orange">Unknown: {{ r.unknown }}</span>{% else %}No{% endif %}</td>
+          <td data-label="Never-ban list"{% if not r.listed %} class="text-orange"{% endif %}>{{ r.list }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if v.home.history %}
+  <div class="card-body border-top pb-0"><h3 class="subheader mb-0">History</h3></div>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table" data-table="home-history">
+      <thead><tr><th data-sort="num">Time</th><th data-sort="text">What</th></tr></thead>
+      <tbody>
+        {% for h in v.home.history %}
+        <tr data-row>
+          <td class="text-nowrap" data-v="{{ h.ts }}" data-label="Time">{{ h.when }}</td>
+          <td data-label="What">{% if h.sent %}{{ h.title }}{% else %}<strong>{{ 'Ended' if h.ended else 'Started' }}</strong>: {{ h.title }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif v.home.addresses %}
+  <div class="card-body border-top text-secondary">No ban of it has been seen here. Bans are kept in this list for good.</div>
+  {% endif %}
+</section>
 {% endif %}
 </div>

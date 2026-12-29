@@ -306,6 +306,7 @@ def parse_form(form, existing: dict | None, *, secret_saved_now: bool) -> tuple[
     values["send_resolved"] = _flag(form, "send_resolved")
     values["deadline_reminders"] = _flag(form, "deadline_reminders")
     values["skip_empty"] = _flag(form, "skip_empty")
+    values["host_use"] = _flag(form, "host_use") and kind != "email"
     freq = str(form.get("digest_freq", "daily")).strip()
     if freq not in dict(schedule.FREQS):
         errors["digest_freq"] = "Choose daily, weekly or monthly."
@@ -331,6 +332,8 @@ def parse_form(form, existing: dict | None, *, secret_saved_now: bool) -> tuple[
             secret = attempt("secret", clean_webhook, kind, typed, default=None)
     elif kind == "ntfy":
         config["server"] = attempt("ntfy_server", clean_ntfy_server, form.get("ntfy_server"))
+        if values["host_use"] and config["server"].startswith("http://"):
+            errors["host_use"] = "Hosts can't use a server on the hub itself. Use an https:// server they can reach."
         config["topic"] = attempt("ntfy_topic", clean_topic, form.get("ntfy_topic"))
         auth = str(form.get("ntfy_auth", "none")).strip()
         if auth not in dict(NTFY_AUTH):
@@ -385,7 +388,7 @@ def _row(r) -> dict:
     d = dict(r)
     d["config"] = json.loads(d["config"] or "{}")
     d["severities"] = [s for s in json.loads(d["severities"] or "[]") if s in SEV_RANK]
-    for k in ("send_resolved", "deadline_reminders", "skip_empty"):
+    for k in ("send_resolved", "deadline_reminders", "skip_empty", "host_use"):
         d[k] = bool(d[k])
     return d
 
@@ -400,6 +403,15 @@ def all_channels(conn) -> list[dict]:
         return [_row(r) for r in conn.execute("SELECT * FROM notify_channels ORDER BY name COLLATE NOCASE")]
     except Exception:
         return []
+
+
+def for_hosts(conn, data_dir) -> list[dict]:
+    """The channels a cut-off host may use, with their secrets, for the reply to its upload (collector/cutoff.py). Never logged."""
+    out = []
+    for c in all_channels(conn):
+        if c["host_use"] and c["kind"] != "email":
+            out.append({"id": c["id"], "name": c["name"], "kind": c["kind"], "config": c["config"], "secret": read_secret(data_dir, c["id"])})
+    return out[:10]
 
 
 def name_taken(conn, name: str, except_id: int | None = None) -> bool:
@@ -437,11 +449,11 @@ def create(conn, data_dir, values: dict, secret: str | None, by: str, now: float
     try:
         cur = conn.execute(
             "INSERT INTO notify_channels (name, kind, config, severities, mode, send_resolved, deadline_reminders, "
-            "digest_freq, digest_time, digest_weekday, digest_day, skip_empty, created_at, last_digest_at, next_digest_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "digest_freq, digest_time, digest_weekday, digest_day, skip_empty, host_use, created_at, last_digest_at, next_digest_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (values["name"], values["kind"], json.dumps(values["config"]), json.dumps(values["severities"]), values["mode"],
              int(values["send_resolved"]), int(values["deadline_reminders"]), values["digest_freq"], values["digest_time"],
-             values["digest_weekday"], values["digest_day"], int(values["skip_empty"]), now, now, _next_digest(values, now)))
+             values["digest_weekday"], values["digest_day"], int(values["skip_empty"]), int(values["host_use"]), now, now, _next_digest(values, now)))
         cid = cur.lastrowid
         if secret:
             write_secret(data_dir, cid, secret)
@@ -467,7 +479,7 @@ def update(conn, data_dir, channel_id: int, values: dict, secret: str | None, dr
         raise Invalid("A channel with that name already exists.")
     labels = {"name": "name", "severities": "severities", "mode": "when it sends", "send_resolved": "resolved alerts",
               "deadline_reminders": "deadline reminders", "digest_freq": "digest frequency", "digest_time": "digest time",
-              "digest_weekday": "digest weekday", "digest_day": "digest day", "skip_empty": "skip empty digests",
+              "digest_weekday": "digest weekday", "digest_day": "digest day", "skip_empty": "skip empty digests", "host_use": "use by hosts",
               "config": "settings"}
     changed = [labels[k] for k in labels if values[k] != old[k]]
     if secret:
@@ -483,11 +495,11 @@ def update(conn, data_dir, channel_id: int, values: dict, secret: str | None, dr
         last = old["last_digest_at"] if values["mode"] != "immediate" and old["mode"] != "immediate" else now
         conn.execute(
             "UPDATE notify_channels SET name=?, config=?, severities=?, mode=?, send_resolved=?, deadline_reminders=?, "
-            "digest_freq=?, digest_time=?, digest_weekday=?, digest_day=?, skip_empty=?, next_digest_at=?, last_digest_at=? "
+            "digest_freq=?, digest_time=?, digest_weekday=?, digest_day=?, skip_empty=?, host_use=?, next_digest_at=?, last_digest_at=? "
             "WHERE id=?",
             (values["name"], json.dumps(values["config"]), json.dumps(values["severities"]), values["mode"],
              int(values["send_resolved"]), int(values["deadline_reminders"]), values["digest_freq"], values["digest_time"],
-             values["digest_weekday"], values["digest_day"], int(values["skip_empty"]), nxt, last, channel_id))
+             values["digest_weekday"], values["digest_day"], int(values["skip_empty"]), int(values["host_use"]), nxt, last, channel_id))
         if secret:
             write_secret(data_dir, channel_id, secret)
         elif drop_secret:

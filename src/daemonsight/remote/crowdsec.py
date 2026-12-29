@@ -255,7 +255,7 @@ def _entry(out: dict, value: str, group: str, why: str, net: bool) -> None:
 
 
 def protected(interfaces: dict | None, roles: dict[str, dict], hosts: list[tuple[str, str | None]],
-              never: list[str], self_id: str) -> tuple[list[dict], list[str]]:
+              never: list[str], self_id: str, home: list[str] | None = None) -> tuple[list[dict], list[str]]:
     """The addresses and networks DaemonSight asks CrowdSec about, merged by value:
     [{"value", "group", "net", "whys", "bans": []}], and the names of hosts whose address is not an IP.
 
@@ -263,7 +263,7 @@ def protected(interfaces: dict | None, roles: dict[str, dict], hosts: list[tuple
       VPN interfaces (a ban on anything inside would cut it);
     * `host`: every host the hub knows, by its address (a collector's reported address, a remote system's address
       when it is an IP; a name is listed as not checked);
-    * `never`: the owner's list.
+    * `never`: the owner's list, and the home addresses (home.py).
     """
     out: dict[str, dict] = {}
     unresolved: list[str] = []
@@ -296,12 +296,12 @@ def protected(interfaces: dict | None, roles: dict[str, dict], hosts: list[tuple
             continue
         if _usable(ip):
             _entry(out, str(ip), "host", f"host {name}", False)
-    for item in never:
+    for item, why in [(x, "your never-ban list") for x in never] + [(x, "your home address") for x in home or []]:
         net = _net(item)
         if net is None:
             continue
         _entry(out, str(net.network_address) if net.prefixlen == net.max_prefixlen else str(net), "never",
-               "your never-ban list", net.prefixlen != net.max_prefixlen)
+               why, net.prefixlen != net.max_prefixlen)
     order = {g: n for n, g in enumerate(GROUPS)}
     return sorted(out.values(), key=lambda e: (order[e["group"]], e["value"])), unresolved
 
@@ -406,8 +406,8 @@ def _howto(value: str) -> str:
         f"Find out why it was banned. The scenario is in the finding. cscli alerts list {flag} {value}, then "
         "cscli alerts inspect <id> -d shows the events behind it",
         f"Stop it coming back with an allowlist: cscli allowlists create <name> -d \"addresses CrowdSec must not ban\" "
-        f"(once), then cscli allowlists add <name> {value} -d \"why\". An allowlist stops new alerts for the address "
-        f"but does not remove a decision that already exists, so run the fix as well ({ALLOWLIST_DOCS})",
+        f"(once), then cscli allowlists add <name> {value} -d \"why\". Before CrowdSec 1.7 that does not end a ban that "
+        f"already exists, so run the fix as well ({ALLOWLIST_DOCS})",
         "This finding goes away at the next read, once the decision is gone")
 
 

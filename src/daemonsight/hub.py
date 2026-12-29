@@ -21,7 +21,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from . import db, full_version
+from . import db, full_version, home
 from .findings import Finding
 
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
@@ -32,11 +32,11 @@ log = logging.getLogger("daemonsight.hub")
 # opnsense.* and unifi.* (what the hub reads from an Unraid server, an OPNsense
 # firewall or a UniFi controller), docker.* (an Unraid server's Docker reader), crowdsec.* (bans on a firewall's CrowdSec) and outside.*
 # (what Shodan's InternetDB says the internet sees).
-HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.")
+HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.")
 # The package list is not a snapshot source: see InventoryIn. Nor is the container images' package lists: see DockerImagesIn.
 INVENTORY = "inventory"
 DOCKER_IMAGES = "docker_images"
-SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages")
+SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec")
 SILENT_AFTER_INTERVALS = 3
 SKEW_SECONDS = 300
 
@@ -51,6 +51,7 @@ SOURCE_SHAPE: dict[str, dict[str, type]] = {
     "fail2ban": {"jails": list},
     "firewall": {"input": list, "forwards": list},
     "packages": {"updates": list},
+    "crowdsec": {"checked": list, "bans": list},
 }
 
 Severity = Literal["critical", "high", "medium", "low", "info"]
@@ -139,7 +140,7 @@ class FindingIn(_Model):
     @classmethod
     def _not_hub_rule(cls, v: str) -> str:
         if v.startswith(HUB_RULES):
-            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.*, github.* and outside.* findings belong to the hub")
+            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.*, github.*, home.* and outside.* findings belong to the hub")
         return v
 
 
@@ -740,7 +741,7 @@ def host_role(conn, host: str) -> str:
     return role if role == "workstation" else "server"
 
 
-def check_silent(conn, now: float, default_interval: float = 60) -> None:
+def check_silent(conn, now: float, default_interval: float = 60, home_items: list[str] | None = None) -> None:
     """Open host.silent for every host that has missed three of its longest
     intervals, or never reported within ten minutes of being added."""
     for h in conn.execute("SELECT * FROM hosts WHERE kind IS NULL").fetchall():
@@ -759,7 +760,13 @@ def check_silent(conn, now: float, default_interval: float = 60) -> None:
                 "This host is set as a workstation, which is often off, asleep or away from the hub's "
                 "network. It uploads again when it's back.", "/"))
         elif now - h["last_seen"] > limit:
+            at_home = home.current(home_items or [], home.load(conn)) if home_items else None
+            cut = at_home is not None and home.is_remote(h["address"], at_home)
             _silent(conn, h["id"], now, Finding(
                 "host.silent", "silent", "high", "Stopped reporting",
                 f"No upload for {int(now - h['last_seen'])} seconds. The host may be down, its network cut, or "
-                "its collector stopped. A collector stopped on purpose by an intruder looks the same.", "/"))
+                "its collector stopped. A collector stopped on purpose by an intruder looks the same."
+                + (" It may also be banning your home address: CrowdSec then drops the hub's replies too." if cut else ""), "/",
+                howto=("Try the host from another network, such as a phone with Wi-Fi off. If it answers there and not from home, it is "
+                       "banning your home address\nFrom that network, sign in and run: sudo cscli decisions list; sudo fail2ban-client banned\n"
+                       "To lift a ban: sudo cscli decisions delete --ip <address>, or sudo fail2ban-client unban <address>") if cut else None))

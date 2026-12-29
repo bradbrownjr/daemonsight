@@ -135,6 +135,12 @@
 # run. false: use only the table bundled with this version (and remove a fetched one).
 # priority_updates = true
 
+[home]
+# The address you connect from, which no host should ban (docs/INSTALL.md, "Home address"). On the hub only; the
+# Settings page can set it too. Host names, public addresses and ranges. A name is looked up over HTTPS at Cloudflare,
+# or Google if that fails, every ten minutes; only the name is sent. Private addresses are refused.
+# addresses = ["home.example.com"]
+
 [outside]
 # Shodan's outside view, on the hub only (docs/INSTALL.md, "Outside checks"). Turn
 # it on from the Settings page (account menu), or here: what the internet sees

@@ -819,6 +819,22 @@ trusts. The message is plain text and HTML in one, with the DaemonSight logo inl
 Nothing here was tested against a live service. The steps inside the Slack, Discord and Ntfy apps are from memory of their usual
 layouts, not from pages read for this guide (only the pages linked above were); check them against what you see.
 
+### Home address
+
+Under **Settings**, **Security checks**, **Home address**, enter the host name your home's address has in public DNS, or the address itself.
+Several names, addresses and ranges are allowed. The name is sent to Cloudflare's resolver, or Google's if that fails, every ten minutes.
+
+To hear from a host that has cut your home off, open or add an Ntfy, Slack or Discord channel under **Settings**, **Notifications** and turn
+on **Hosts may use it when cut off**. Hosts that report over the internet then keep that channel's webhook URL or topic and login, so use a
+channel made for this. It can't be hosted at your home.
+
+The rest is on each host, and DaemonSight never changes it:
+
+- **fail2ban** takes a host name, so it follows your address. In `/etc/fail2ban/jail.local`, under `[DEFAULT]`, set
+  `ignoreip = 127.0.0.1/8 ::1 home.example.com`, then run `sudo fail2ban-client reload`. A jail with its own `ignoreip` needs it there too.
+- **CrowdSec** takes addresses and ranges only. Run `sudo cscli allowlists create home -d "My home address"`, then
+  `sudo cscli allowlists add home <address>`. When your address changes, the finding comes back with the new commands.
+
 ### Hosts that stop reporting
 
 A host that misses three of its longest intervals gets a high "Stopped

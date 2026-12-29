@@ -318,7 +318,7 @@ def test_the_firewalls_own_address_banned_opens_a_high_finding_with_the_fix(worl
     assert r["severity"] == "high" and r["title"] == f"CrowdSec is banning this firewall's own address {WAN}"
     assert r["fix"] == f"cscli decisions delete -i {WAN}" and "pf-scan-multi_ports" in r["detail"]
     assert "drops every connection" in r["detail"] and r["link"] == "/firewall#crowdsec"
-    assert "cscli allowlists add" in r["howto"] and "does not remove a decision that already exists" in r["howto"]
+    assert "cscli allowlists add" in r["howto"] and "does not end a ban that already exists" in r["howto"]
     assert "cscli alerts list -i " + WAN in r["howto"]
     assert r["basis"] and "3h" not in r["basis"] and "12.5" not in r["basis"]       # no times: Accept stays stable
 

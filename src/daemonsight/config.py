@@ -142,6 +142,15 @@ class OutsideConfig:
 
 
 @dataclass
+class HomeConfig:
+    """On the hub: the address the owner connects from, which no host should ban. Collectors check their fail2ban and CrowdSec
+    for it (homeban.py)."""
+    # Host names, public addresses and ranges: ["home.example.com", "2001:db8::/56"]. A name is looked up over DNS over
+    # HTTPS every ten minutes (Cloudflare, then Google), so it follows an address that changes. Private addresses are refused.
+    addresses: list[str] = field(default_factory=list)
+
+
+@dataclass
 class RemoteConfig:
     """On the hub: read systems that have no collector (Unraid) over their
     own API. The systems are added in the web UI (Hosts, Add a system); this
@@ -207,6 +216,7 @@ class Config:
     hub: HubConfig = field(default_factory=HubConfig)
     cve: CveConfig = field(default_factory=CveConfig)
     outside: OutsideConfig = field(default_factory=OutsideConfig)
+    home: HomeConfig = field(default_factory=HomeConfig)
     remote: RemoteConfig = field(default_factory=RemoteConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)

@@ -30,14 +30,27 @@ socket, the fail2ban socket and the firewall needs it.
   | Caddy | Admin API `GET /config/` and `GET /reverse_proxy/upstreams` |
   | fail2ban | Socket commands `version`, `status` and `get` |
   | Firewall | `iptables-save`, `ip6tables-save`, `nft -j list ruleset` |
+  | CrowdSec | `cscli decisions list`, `cscli allowlists list`, `nft list sets`, `nft get element` |
   | Ports, system | psutil, which reads `/proc` |
   | Packages | `apt-get -s dist-upgrade`, `apt-config shell`, `dpkg-query -W`, `dnf check-upgrade -C`, `dnf advisory list` and `info -C`, `rpm -q`, `systemctl is-enabled` |
 
 - **No commands from anywhere.** The collector takes no input from the web UI
-  or the network. Its one outbound connection is the upload to a hub, when
-  `[upload]` is set, and it reads nothing from the reply but a sequence
-  number, an update commit and an uninstall request (see "The hub"). Actions
-  such as ban or restart would need their own design.
+  or the network. Its outbound connection is the upload to a hub, when
+  `[upload]` is set. From the reply it reads a sequence number, an update
+  commit, an uninstall request (see "The hub"), which image package lists to
+  send again, your home address, and the channels for a cut-off. Addresses
+  are checked before use, and are only ever arguments to the read commands
+  above. Actions such as ban or restart would need their own design.
+- **A channel's secret on a host, only if you say so.** With "Hosts may use it
+  when cut off" on for an Ntfy, Slack or Discord channel, the hub sends that
+  channel's settings and secret to each host that reports over the internet
+  from somewhere else than your home address. The host keeps them in
+  `cutoff.json` in its data folder, mode 0600, sends at most one message per
+  channel when it can't reach the hub and is banning your home address, and
+  deletes them at the next reply after you turn it off. Someone with root on
+  such a host can read the secret and post to that channel. It is off by
+  default, and email is not offered, because its password usually opens a
+  whole mailbox.
 - **fail2ban replies are unpickled safely.** fail2ban's socket speaks Python
   pickle. The collector's unpickler accepts builtin data types and exception
   names only, so a reply can't run code.
@@ -482,7 +495,8 @@ an OPNsense firewall".
 ## Alert channels
 
 The hub can send alerts and digests to Ntfy, Slack, Discord and email. These are the only places the hub sends findings to. They are
-off until an administrator adds a channel on the Settings page (Notifications), and only the hub sends: collectors never do.
+off until an administrator adds a channel on the Settings page (Notifications), and only the hub sends, except that a host may use a channel you allow for a
+cut-off (see "The collector").
 
 - **New outbound destinations.** Each channel is one address the hub connects to: the webhook URL (Slack only
   `https://hooks.slack.com/`, Discord only `https://discord.com/api/webhooks/`), the Ntfy server the administrator names (any
@@ -645,6 +659,10 @@ host needs a VPN or an open inbound port for DaemonSight. The design is in
   built from a CVE id that matched a strict pattern. A bad feed can give wrong findings but can't run anything.
 - **Refusals are logged** as `Refused upload from <address>: <reason>`.
   The fail2ban filter counts only bad tokens.
+- **Looking up your home address.** With a host name under Home address, the hub asks `cloudflare-dns.com`, or `dns.google` if that
+  fails, for it every ten minutes over HTTPS with the certificate checked. Only the name is sent, with a generic
+  `User-Agent: DaemonSight/<version>`. A server name of an Ntfy channel that hosts may use is looked up the same way. Answers are capped
+  at 64 KB, no redirect is followed, and an address that isn't public is ignored. Off until you enter a name.
 - **The hub can ask for two things: an update, and an uninstall.** Its reply
   carries the last sequence number it accepted and, when you've asked from the
   Hosts page, a commit for the host to install, or `uninstall`. Nothing else it

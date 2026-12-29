@@ -162,6 +162,17 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
 - **Reminders.** A High finding 14 days before the token expires, and one that names repositories you haven't added.
 - **Least privilege.** A fine-grained token that can read alerts and repository names, and two kinds of request, both GET.
 
+## Your home address
+
+- **An alert when a host bans you.** Give the hub your home's host name or address. Each host checks fail2ban and CrowdSec for bans of it,
+  ranges included, and opens a High finding with the exact unban command. DaemonSight never unbans anything.
+- **It follows your address.** A host name is looked up every ten minutes over HTTPS, so your own network's DNS can't answer with a private
+  address. You are told when lookups keep failing, or when the name doesn't match your OPNsense firewall.
+- **A message from the host itself.** A host that bans your home can't reach a hub there. It can tell you directly through an Ntfy, Slack or
+  Discord channel you allow for that.
+- **Before it happens.** A Medium finding when your address isn't on fail2ban's `ignoreip` or a CrowdSec allowlist, or an old one is.
+- **History.** Every ban of your home address stays on the host's fail2ban page.
+
 ## OPNsense and CrowdSec
 
 - **Read over its API.** The hub polls an OPNsense firewall with a dedicated

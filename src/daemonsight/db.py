@@ -22,11 +22,13 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
 HUB_HOST = ""
+# Events kept whatever the retention: when a host banned the home address, when that ended, and what the host sent itself.
+KEPT_EVENTS = ("home_ban", "home_unban", "cutoff_sent")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS snapshots (
@@ -193,7 +195,8 @@ CREATE TABLE IF NOT EXISTS notify_channels (
     last_error    TEXT,
     last_error_at REAL,
     gave_up_at    REAL,
-    gave_up_count INTEGER NOT NULL DEFAULT 0
+    gave_up_count INTEGER NOT NULL DEFAULT 0,
+    host_use      INTEGER NOT NULL DEFAULT 0      -- hosts may send with it themselves when cut off (collector/cutoff.py)
 );
 
 -- Hub: what each channel has been told about each open finding, so a change is noticed once. A row exists for every
@@ -324,6 +327,9 @@ def migrate(conn: sqlite3.Connection) -> None:
         # Version 12 remotes have no repos (GitHub, schema 13).
         if "repos" not in {r[1] for r in conn.execute("PRAGMA table_info(remotes)")}:
             conn.execute("ALTER TABLE remotes ADD COLUMN repos TEXT")
+        # Version 13 channels have no host_use (a host's own message when it is cut off, schema 14).
+        if "host_use" not in {r[1] for r in conn.execute("PRAGMA table_info(notify_channels)")}:
+            conn.execute("ALTER TABLE notify_channels ADD COLUMN host_use INTEGER NOT NULL DEFAULT 0")
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
@@ -354,12 +360,13 @@ def prune(conn, now: float, metrics_hours: float, events_days: float, resolved_f
           host: str | None = None) -> None:
     """Apply the retention settings, for one host or (host=None, on a hub)
     every host. A value of 0 keeps that kind of row for good. Open findings
-    are never pruned."""
+    are never pruned, nor is the history of home address bans (KEPT_EVENTS)."""
     where, args = ("host = ? AND ", [host]) if host is not None else ("", [])
     if metrics_hours > 0:
         conn.execute(f"DELETE FROM metrics WHERE {where}ts < ?", (*args, now - metrics_hours * 3600))
     if events_days > 0:
-        conn.execute(f"DELETE FROM events WHERE {where}ts < ?", (*args, now - events_days * 86400))
+        conn.execute(f"DELETE FROM events WHERE {where}ts < ? AND kind NOT IN ({', '.join('?' * len(KEPT_EVENTS))})",
+                     (*args, now - events_days * 86400, *KEPT_EVENTS))
     if resolved_findings_days > 0:
         conn.execute(f"DELETE FROM findings WHERE {where}resolved_at IS NOT NULL AND resolved_at < ?",
                      (*args, now - resolved_findings_days * 86400))

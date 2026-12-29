@@ -40,7 +40,7 @@ class Field:
     key: str                    # "outside.enabled": the config file's [section] and name
     label: str
     group: str
-    kind: str                   # "bool", "int", "float", "addresses", "choice", "url"
+    kind: str                   # "bool", "int", "float", "addresses", "home", "choice", "url"
     help: str
     lo: float | None = None
     hi: float | None = None
@@ -76,6 +76,9 @@ GROUPS = {
                         "allows it without attribution.",
                 "note_links": (("Shodan plans and pricing", "https://developer.shodan.io/pricing"),
                                ("InternetDB and its terms", "https://internetdb.shodan.io/"))},
+    "home": {"title": "Home address", "hub_only": True,
+             "intro": "The address you connect from. Each host is checked for fail2ban and CrowdSec bans of it, and for whether it is "
+                      "on their never-ban lists.", "note": ""},
     "cve": {"title": "CVE checks", "hub_only": True,
             "intro": "Downloads the Debian security tracker, FIRST's EPSS scores, CISA's KEV list and CISA's SSVC ratings (from the "
                      "CVE Services record of each matched CVE), matches each host's packages against them, and sets each "
@@ -104,7 +107,7 @@ GROUPS = {
 # Every group is on exactly one tab (tests/test_settings_tabs.py).
 TABS = (
     ("general", "General", ("retention", "backup")),
-    ("security", "Security checks", ("cve", "outside")),
+    ("security", "Security checks", ("home", "cve", "outside")),
     ("systems", "Systems", ("remote",)),
     ("notifications", "Notifications", ("notify",)),
     ("changes", "Changes", ()),
@@ -141,6 +144,9 @@ GUIDES = {
 }
 
 FIELDS: tuple[Field, ...] = (
+    Field("home.addresses", "Home addresses", "home", "home",
+          "One per line: a host name, a public address or a range. A name follows your address when it changes: the hub looks it up "
+          "every ten minutes over HTTPS at Cloudflare, or Google if that fails. Private addresses are refused."),
     Field("outside.enabled", "Enabled", "outside", "bool",
           "Ask Shodan about each host's public addresses. Off makes no requests and closes any outside.* finding at the next pass."),
     Field("outside.source", "Source", "outside", "choice",
@@ -312,6 +318,12 @@ def parse(f: Field, raw) -> object:
         if len(out) > MAX_ADDRESSES:
             raise Invalid(f"At most {MAX_ADDRESSES} addresses.")
         return out
+    if f.kind == "home":
+        from . import home
+        try:
+            return home.clean_items(text.replace("\r", "").split("\n"))
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
     t = text.strip()
     if t == "" and f.nullable:
         return None
@@ -358,6 +370,14 @@ def valid_stored(f: Field, value) -> object:
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             raise Invalid("not a list of text")
         return [check_address(v) for v in value]
+    if f.kind == "home":
+        from . import home
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise Invalid("not a list of text")
+        try:
+            return home.clean_items(value)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
     if value is None and f.nullable:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -433,7 +453,7 @@ def show(f: Field, value) -> str:
     """A value as text, for the page and for Recent changes."""
     if f.kind == "bool":
         return "on" if value else "off"
-    if f.kind == "addresses":
+    if f.kind in ("addresses", "home"):
         return ", ".join(value) if value else "none"
     if f.kind == "choice":
         return dict(f.choices).get(value, str(value))
