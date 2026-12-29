@@ -40,7 +40,14 @@ TOP_CVES = 4
 
 # Bump when matching changes what a host matches, so the hub matches every
 # host again without waiting for a new package list or tracker download.
-MATCH_VERSION = 3
+MATCH_VERSION = 4
+
+
+def outside_sources(inv: dict) -> set[tuple[str, str]]:
+    """(source, version) of the packages that are not from the release's own archive. The vendors' CVE data doesn't describe them: Caddy
+    2.10.2 from its maker is "newer" than Debian's fixed 2.6.2-5+deb12u1 and has the flaw, and NodeSource's Node.js can have a
+    fix that Debian's lacks. They are listed as not checked instead."""
+    return {(o[0], o[1]) for o in inv.get("outside") or []}
 
 
 def release_of(inv: dict) -> str | None:
@@ -91,8 +98,9 @@ def match_host(conn, host: str, inv: dict, gen: str) -> dict:
         note = ("CVE matching covers Debian and Raspberry Pi OS hosts so far" if inv.get("backend") == "apt"
                 else "This host's package system isn't matched here")
     else:
+        outside = outside_sources(inv)
         for src, ver, bins in inv.get("sources", []):
-            if not _kernel_installed(src, bins):
+            if (src, ver) in outside or not _kernel_installed(src, bins):
                 continue
             for r in conn.execute("SELECT cve, status, fixed, urgency, nodsa FROM deb WHERE release = ? AND source = ?",
                                   (release, src)):

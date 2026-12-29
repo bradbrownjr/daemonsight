@@ -193,6 +193,10 @@ class InventoryIn(BaseModel):
     esm: list[Literal["infra", "apps"]] | None = Field(default=None, max_length=2)
     # apt: [source package, source version, [binary packages]]
     sources: list[tuple[PkgName, PkgVersion, list[PkgName]]] = Field(default_factory=list, max_length=20_000)
+    # apt: [source package, source version, where it came from, kind] for the ones that are not from the release's own archive; None when
+    # the collector did not look (an older one) or could not tell
+    outside: list[tuple[PkgName, PkgVersion, Annotated[str, Field(max_length=80, pattern=r"^[^\x00-\x1f\x7f]*$")],
+                        Literal["other", "backports", "release", "unknown"]]] | None = Field(default=None, max_length=20_000)
     # dnf: pending security advisories
     advisories: list[AdvisoryIn] = Field(default_factory=list, max_length=2_000)
 

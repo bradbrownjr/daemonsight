@@ -30,6 +30,10 @@ kernel flavor that is not signed is kept only when its group holds the running i
 (`uaclient/entitlements/repo.py` `repo_file_tmpl` and `esm.py` in github.com/canonical/ubuntu-pro-client, read 2026-11-24), so
 the files tell which ESM services the host has. The hub needs that to say whether an ESM-only fix is available to the host.
 
+Packages that are not from the release's own archive (a vendor's repository, backports, another release, a file) are named in
+`outside` with where they came from (apt_repos.py). The hub doesn't match those: another builder's version numbers say nothing about
+which fixes are in, so comparing them with Debian's or Ubuntu's gives a wrong answer both ways.
+
 The inventory goes to the hub in its own top-level `inventory` field, not
 as a snapshot: an older hub ignores unknown top-level fields, while it
 refuses a snapshot from a source it doesn't know (the whole upload gets a
@@ -48,7 +52,7 @@ import shutil
 import subprocess
 
 from ... import distro
-from . import Source, SourceUnavailable
+from . import Source, SourceUnavailable, apt_repos
 from .packages import ENV, TIMEOUT
 from .system import read_os_release
 
@@ -104,12 +108,31 @@ def parse_dpkg_query(text: str, running_kernel: str | None = None, ubuntu: bool 
     return rows[:MAX_SOURCES]
 
 
+def outside_rows(dpkg_text: str, rows: list[list], outside: dict[tuple[str, str], tuple[str, str]], running_kernel: str | None = None,
+                 ubuntu: bool = False) -> list[list]:
+    """[source, source version, from, kind] for each of `rows` whose packages all came from somewhere else than the release's own archive
+    (`outside`, apt_repos.classify). The hub's CVE data doesn't describe those, so it must not compare them."""
+    own, by_label = [], {}
+    for line in dpkg_text.splitlines():
+        p = line.split("\t")
+        if len(p) == 5:
+            label = outside.get((p[3], p[4]))
+            (own if label is None else by_label.setdefault(label, [])).append(line)
+    from_own = {(r[0], r[1]) for r in parse_dpkg_query("\n".join(own), running_kernel, ubuntu)}
+    found = {}
+    for label, lines in by_label.items():
+        for src, ver, _ in parse_dpkg_query("\n".join(lines), running_kernel, ubuntu):
+            if (src, ver) not in from_own:
+                found.setdefault((src, ver), label)
+    return [[r[0], r[1], *found[(r[0], r[1])]] for r in rows if (r[0], r[1]) in found]
+
+
 def fingerprint(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
 
 
 def inventory_apt(dpkg_text: str, osr: dict[str, str], running_kernel: str | None = None,
-                  esm: list[str] | None = None) -> dict:
+                  esm: list[str] | None = None, outside: dict[tuple[str, str], tuple[str, str]] | None = None) -> dict:
     ident = distro.os_ident(osr)
     ubuntu = ident["os_id"] == "ubuntu"
     rows = parse_dpkg_query(dpkg_text, running_kernel, ubuntu)
@@ -118,6 +141,9 @@ def inventory_apt(dpkg_text: str, osr: dict[str, str], running_kernel: str | Non
            "hash": fingerprint(ident, rows, esm) if ubuntu else fingerprint(ident, rows)}
     if ubuntu and esm is not None:
         out["esm"] = esm
+    if outside is not None:
+        out["outside"] = outside_rows(dpkg_text, rows, outside, running_kernel, ubuntu)
+        out["hash"] = fingerprint(out["hash"], out["outside"])
     return out
 
 
@@ -183,7 +209,12 @@ def collect_sync() -> dict:
             raise RuntimeError(f"dpkg-query exited {proc.returncode}")
         osr = read_os_release()
         esm = esm_services() if (osr.get("ID") or "").lower() == "ubuntu" else None
-        return inventory_apt(proc.stdout, osr, platform.release(), esm)
+        ident = distro.os_ident(osr)
+        try:
+            outside = apt_repos.scan(ident["os_id"], ident["version_codename"])["outside"]
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            outside = None          # not known: the hub says so and matches by name, as it did before
+        return inventory_apt(proc.stdout, osr, platform.release(), esm, outside)
     raise SourceUnavailable("CVE matching needs apt and dpkg, or dnf5")
 
 

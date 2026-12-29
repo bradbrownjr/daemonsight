@@ -38,7 +38,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from . import debver
+from . import debver, match
 
 NS = "{http://oval.mitre.org/XMLSchema/oval-definitions-5}"
 CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,10}$")
@@ -273,7 +273,10 @@ def match_host(conn, host: str, inv: dict, gen: str) -> dict:
     else:
         kernels = {r[0] for r in conn.execute("SELECT DISTINCT source FROM ubu WHERE release = ? AND kernel = 1", (release,))}
         prio = {}
+        outside = match.outside_sources(inv)
         for src, ver, bins in sources:
+            if (src, ver) in outside:
+                continue
             # A kernel's CVEs are the running kernel's: only a source with a kernel image counts (a container's
             # linux-libc-dev, from the same source, does not run one).
             if src in kernels and not any(isinstance(b, str) and b.startswith("linux-image-") for b in (bins or [])):

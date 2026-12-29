@@ -951,6 +951,7 @@ def packages(conn, cfg: Config) -> dict:
         "lists_age": fmt_ago(age, now) if age else None,
         "lists_stale": bool(age) and now - age > rules.STALE_LISTS_DAYS * 86400,
         "timer": (data or {}).get("daily_timer"),
+        "repos": _repo_rows(data, snap.taken_at if snap else now, now),
         "errors": (data or {}).get("errors", {}),
         "backend": backend,
         "tool": "dnf" if backend == "dnf" else "apt",
@@ -958,7 +959,39 @@ def packages(conn, cfg: Config) -> dict:
     }
 
 
+REPO_STATE = {"ok": ("OK", "bg-green-lt"), "expired": ("Signing key expired", "bg-orange-lt"), "behind": ("Not refreshed", "bg-orange-lt"),
+              "unknown": ("Not known", "bg-secondary-lt")}
+
+
+def _repo_rows(data: dict | None, taken_at: float, now: float) -> list[dict]:
+    repos = (data or {}).get("repos") or []
+    newest = rules.newest_refresh(repos)
+    out = []
+    for r in repos:
+        label, badge = REPO_STATE[rules.repo_state(r, newest, taken_at)]
+        out.append({"name": r["name"], "suite": r["suite"], "packages": r.get("packages") or [], "state": label, "badge": badge,
+                    "refreshed": fmt_ago(r["refreshed_at"], now) if r.get("refreshed_at") else "—", "refreshed_v": r.get("refreshed_at") or 0})
+    return sorted(out, key=lambda r: (r["badge"] != "bg-orange-lt", r["name"], r["suite"]))
+
+
 # --- vulnerabilities -----------------------------------------------------------
+
+OUTSIDE_FROM = "No repository on this host has this version"
+
+
+def _outside_rows(inv: dict, snaps: dict) -> list[dict] | None:
+    """The packages CVE matching leaves out, or None when this host's collector does not say where packages came from."""
+    if inv.get("outside") is None:
+        return None
+    bins = {(s, v): b for s, v, b in inv.get("sources", [])}
+    pk = snaps.get("packages")
+    waiting = {u["name"]: u.get("candidate") for u in ((pk.data or {}).get("updates") or [])} if pk and pk.data else {}
+    out = []
+    for src, ver, origin, kind in inv["outside"]:
+        names = bins.get((src, ver)) or [src]
+        out.append({"name": src, "binaries": [n for n in names if n != src][:BINARIES_SHOWN], "installed": ver,
+                    "from": origin or OUTSIDE_FROM, "candidate": next((waiting[n] for n in [src, *names] if waiting.get(n)), "")})
+    return sorted(out, key=lambda r: (not r["candidate"], r["name"]))
 
 TRACKER = "https://security-tracker.debian.org/tracker/"
 UBUNTU_TRACKER = "https://ubuntu.com/security/"
@@ -1070,10 +1103,11 @@ def vulnerabilities(conn, cfg: Config) -> dict:
     inv = inv_snap.data if inv_snap and inv_snap.data else None
     distro_id = "ubuntu" if inv and inv.get("os_id") == "ubuntu" else "debian"
     out = {"host": _host(cfg, snaps), "hub": cfg.hub.enabled, "enabled": cfg.cve.enabled, "inv": None,
-           "message": None, "packages": [], "totals": None, "feeds": [], "epss_automatable": cfg.cve.epss_automatable,
+           "message": None, "packages": [], "totals": None, "feeds": [], "outside": None, "epss_automatable": cfg.cve.epss_automatable,
            "table": priority.use(cfg.data_dir), "exposure": None,
            "refresh_hours": cfg.cve.refresh_hours, "distro": distro_id, "esm": None,
-           "src": {"packages": prov.cve_packages(distro_id, (inv or {}).get("codename")), "inventory": prov.cve_inventory(distro_id)},
+           "src": {"packages": prov.cve_packages(distro_id, (inv or {}).get("codename")), "inventory": prov.cve_inventory(distro_id),
+                   "outside": prov.cve_outside()},
            "backend": "apt"}
     if not cfg.hub.enabled:
         out["message"] = "CVE matching runs on a hub, which downloads the vulnerability data. This host has no hub."
@@ -1114,6 +1148,7 @@ def vulnerabilities(conn, cfg: Config) -> dict:
         out["matched_ago"] = fmt_ago(m["matched_at"]) if m else None
         out["match_note"] = (m["note"] or "") if m else ""
         cves = cve_match.host_cves(cdb, host)
+        out["outside"] = _outside_rows(inv, snaps) if backend == "apt" else None
     finally:
         if cdb is not None:
             cdb.close()

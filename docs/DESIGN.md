@@ -112,6 +112,7 @@ DaemonSight knows when it first appeared and when it cleared.
 | `pkg.reboot` | `/var/run/reboot-required` exists, or a newer kernel than the running one is installed | Medium |
 | `pkg.restart` | needrestart lists services using old libraries | Low |
 | `pkg.lists_stale` | The package lists are over 3 days old (age is the newest list file, which apt dates by the repository's publish time). Names an unset `APT::Periodic::Update-Package-Lists`, the usual cause when apt-daily.timer runs but does nothing. When `pkg.auto_updates_off` also fires it points there for the fix instead of repeating it | Low |
+| `pkg.repo_stuck` | An apt repository's signing key has expired, or apt last refreshed it over 3 days before the others (see "Repositories that stop updating"). Names the installed packages that come from it. One finding per repository and suite | Medium |
 | `pkg.auto_updates_off` | Nothing installs updates on its own: apt, unattended-upgrades missing, switched off (`Unattended-Upgrade` is `0` or unset) or its `apt-daily-upgrade.timer` disabled; Fedora, `dnf5-plugin-automatic` missing, its timer not enabled, or `apply_updates` off. Not raised for `role = "workstation"` (desktops update through the software centre) or when the collector couldn't read the settings | Low |
 | `cve.package` | One per source package on the hub: a CVE an update fixes, or one on CISA's KEV list that has no fix yet. The severity is the worst of its CVEs by CISA BOD 26-04's Table 1 (see "Prioritisation"): 3 days is Critical, 14 days High, 60 days Medium, "fix on system upgrade" Low. Unfixed CVEs that aren't on KEV make no finding. | Critical, High, Medium or Low |
 | `github.alert`, `github.token`, `github.token_expiry`, `github.repo`, `github.unlisted` | A repository's vulnerable packages, a refused token, one that expires soon, a repository that can't be read, repositories not on the list (see "GitHub: Dependabot alerts") | Critical to Low; High; High; Medium; Medium |
@@ -133,6 +134,7 @@ DaemonSight knows when it first appeared and when it cleared.
 | `unraid.array_state` | The array is not `STARTED`: stopped, or in a reconstruction state | High when stopped; Medium otherwise |
 | `unraid.parity_errors` | The last completed parity check found errors. The detail says what a sync error is, whether an unclean shutdown was recorded shortly before the check (from the notifications), whether a later check was cancelled or failed (from `parityHistory`) and that the sector numbers are only in Unraid's syslog for that boot. A later clean check ends the finding | High |
 | `unraid.parity_old` | No completed parity check, or the last one was over 100 days ago and none is running. When `parityHistory` shows a check cancelled or failed after the last completed one, the detail says when it started and after how long it stopped. Not raised while the array is stopped or has no parity disk | Low |
+| `unraid.container_missing` | A container the hub had seen for a day, that ran in its last week, has been absent from the container list for 15 minutes. An Unraid update that removes the old container and fails to create the new one leaves nothing else that says so. More than 10 gone at the same moment are one finding. The basis is the time it went, so an accepted one comes back if the container returns and goes again. What the hub remembers is in the list's snapshot (`known`, `remote/container_watch.py`); it can't tell about containers that went before it first read the server. Unraid's templates don't help: they stay when a container is removed on purpose | High |
 | `unraid.container_updates` | One finding when any container has `isUpdateAvailable`: "N containers have updates", the names (40 shown, then "and N more") and a link to the Containers page. The basis is the sorted names, so an accepted finding returns when a different container needs an update. Replaces the old `unraid.container_update`, one finding per container; its open findings are resolved at the first poll | Low |
 | `unraid.unclean_shutdown` | Unraid's unread alerts with the subject "Unclean shutdown detected" (Parity Check Tuning plugin, or Unraid itself), grouped into one finding: "Unraid shut down uncleanly N times since DATE", every date in the detail. The basis is the set of times, so a new crash brings back an accepted finding | Medium |
 | `unraid.notification` | Every other unread warning or alert, one finding per distinct title (repeats grouped; the detail has the newest subject and description, the count and the newest and oldest date), plus one summary, "N unread Unraid alerts and warnings", for the whole inbox. Notices about conditions DaemonSight checks live are dropped as findings (see "Notifications") but stay on the Notifications page. The text is the server's, cut and escaped | Medium when the group has an alert, Low for warnings; the summary is Low |
@@ -221,6 +223,7 @@ the card for its step; with no `fix` it is listed as a decision.
 | `cve.package` | the upgrade command when a fix exists; apt adds `apt update` first when apt isn't offering it yet. None when no fix exists. For the kernel (`linux`): `sudo reboot` when a newer kernel is already installed (`pkg.reboot` is open), otherwise the upgrade followed by `sudo reboot` | upgrade; reboot for the kernel | The set of CVE ids. A new CVE brings it back. |
 | `pkg.restart` | `needrestart -r a` (apt) or `systemctl restart` with the listed services (dnf) | restart | The set of service names. |
 | `pkg.reboot` | `sudo reboot` | reboot | The newer kernel version, if any. |
+| `pkg.repo_stuck` | `apt update`, to see what apt says about the repository | upgrade | The kind of failure, and the key's expiry date. |
 | `pkg.auto_updates_off` | The install or enable commands for the host's system. None when the fix is a config edit | auto-updates | The title. |
 | `os.eol_soon` | The three `dnf system-upgrade` commands | os-upgrade | The title (it holds the EOL date). |
 | `os.lts`, `os.eol` | None | os-upgrade | The title. |
@@ -1521,8 +1524,8 @@ feed's documentation, its terms, and a `curl -I` to check it by hand. Feed text
 
 Limits, all shown or documented rather than hidden:
 
-- A package installed from another repository (Docker, NodeSource) is matched
-  by name and may be wrong. `dpkg-query` doesn't say where a package came from.
+- Packages that are not from the release's own archive are not matched (see
+  "Packages from other repositories"). The page lists them as "Not checked".
 - The tracker lists kernel CVEs under the `linux` source. Debian's kernel
   images come from `linux-signed-<arch>`, whose version (`6.1.164+1`) isn't
   the kernel's, so the collector lists the running kernel's image
@@ -1534,7 +1537,50 @@ Limits, all shown or documented rather than hidden:
   kernel. After a kernel update, the running kernel still matches until the
   reboot, which is the point.
 - Debian's tracker covers the release's own archives. Backports aren't
-  tracked per release.
+  tracked per release, so they are "Not checked" too.
+- Container images are still matched by name alone: an image rarely keeps its
+  package lists, so where a package came from can't be looked up there.
+
+### Packages from other repositories
+
+A vendor's version numbers say nothing about which of the distribution's fixes are in. Two cases, both found on 2026-12-29: Caddy 2.10.2 from its
+maker sorts after Debian's fixed 2.6.2-5+deb12u1, so nine CVEs counted as fixed that upstream fixed only in 2.11.1 or later; and
+NodeSource's Node.js 26.13.1 was listed with a CVE Debian has not fixed while it already had the fix. So neither tracker is asked about them.
+
+`collector/sources/apt_repos.py` finds them. dpkg doesn't record where a package came from, so each installed version is looked up in the
+package lists apt has downloaded (`apt-get indextargets` names each list and its repository's Origin, Suite and Codename):
+
+| The installed version is | Taken as |
+|---|---|
+| in a list of the release's own archive (Origin Debian, Raspbian or Ubuntu, Ubuntu Pro's ESM included; the host's codename; not backports) | the distribution's, matched |
+| only in another list | that repository's, a backport, or another release's |
+| in no list, its source not newer than the newest in the own archive | the distribution's (an update is waiting, or a superseded kernel is running), matched |
+| in no list and newer | the repository that has the source, else "unknown" |
+| in no list, and no list has the source | the distribution's when the maintainer's address is debian.org, ubuntu.com or canonical.com (left from the release before), else "unknown" |
+
+Without a list of the release's own archive nothing can be told: `outside` is left out and the hub matches by name as before, and the
+page says so. The same for an older collector. The lists are read again only when one of them or dpkg's status changes (2.7 s for 1,307
+packages on a small container, once an hour at most). A repository can claim any Origin; this is not a security check.
+
+The hub does not yet compare these packages with their makers' own advisories.
+
+### Repositories that stop updating
+
+`apt update` prints a warning and exits 0 when one repository fails, keeps its old list, and apt.systemd.daily sends the warning to /dev/null
+unless `APT::Periodic::Verbose` is above 1. The newest list's age (`pkg.lists_stale`) hides it: the others are fresh. Two signs are read, once an hour,
+for each repository. Tested on 2026-12-29 with apt 2.4.5, 2.6.1, 2.8.4 and 3.0.4 against a local repository:
+
+| Second refresh | apt says | InRelease change time | gpgv on the stored file |
+|---|---|---|---|
+| Nothing new, months old | nothing | moves on | good |
+| Key expired, vendor still publishes | EXPKEYSIG (3.0: "not live because: Expired on") | stays | EXPKEYSIG |
+| Key expired, nothing new | EXPKEYSIG (3.0: nothing) | moves on | EXPKEYSIG |
+| Key replaced by the vendor | NO_PUBKEY (3.0: "Missing key") | stays | good |
+| Repository gone | no longer has a Release file | stays | good |
+
+`pkg.repo_stuck` is raised on EXPKEYSIG with no good signature beside it, or when the change time is over 3 days behind the newest
+one. The file's modification time is the repository's own release date and is not used. apt doesn't document the change time. A host whose lists were
+just copied or restored has equal change times, and a failure shows 3 days later. A repository that never worked has no list and isn't seen.
 
 ### Fedora
 
