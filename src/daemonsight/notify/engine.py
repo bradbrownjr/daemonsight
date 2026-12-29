@@ -48,6 +48,9 @@ HEAD_WORDS = {"deadline_passed": "past deadline", "deadline_soon": "due soon", "
               "resolved": "resolved"}
 
 
+KEV_MARK = "(CISA KEV)"           # in the title of a finding whose CVE is on CISA's exploited list (cve/match.py, remote/github_rules.py)
+
+
 def rank(sev: str) -> int:
     return SEV_RANK.get(sev, 99)
 
@@ -236,6 +239,12 @@ def _item(r, hub_url: str | None, now: float, tz: tzinfo) -> render.Item:
                        r["prev_severity"])
 
 
+def _order(i: render.Item) -> tuple:
+    """Exploited flaws first whatever their severity, then worst severity first: a long message is cut at the end ("and N more"), and a
+    known-exploited flaw must not be in the part that is cut. Every CVE finding's title says it with `KEV_MARK`."""
+    return (KEV_MARK not in i.title, rank(i.severity))
+
+
 def _head(counts: dict[str, int]) -> str:
     return ", ".join(f"{counts[k]} {HEAD_WORDS[k]}" for k, _l in SECTIONS if counts.get(k))
 
@@ -245,7 +254,7 @@ def build_alert_note(rows: list, ch: dict, hub_url: str | None, now: float, tz: 
     for kind, label in SECTIONS:
         items = [_item(r, hub_url, now, tz) for r in rows if r["kind"] == kind]
         if items:
-            items.sort(key=lambda i: rank(i.severity))
+            items.sort(key=_order)
             secs.append(render.Section(label, items))
             counts[kind] = len(items)
     return render.Note("alert", f"DaemonSight: {_head(counts)}", secs, footer(hub_url), hub_url,
@@ -275,7 +284,7 @@ def build_digest_note(conn, ch: dict, info: dict, hub_url: str | None, tz: tzinf
         if dl is not None and dl < until:
             overdue.append(render.Item(f["severity"], f["title"], f["host"], render.finding_url(hub_url, f["host"], f["link"]),
                                        deadline_text(dl, now, tz, True)))
-    overdue.sort(key=lambda i: (rank(i.severity), i.title))
+    overdue.sort(key=lambda i: (*_order(i), i.title))
     secs, tally = [], {}
     if overdue:
         secs.append(render.Section("Overdue", overdue))
@@ -284,7 +293,7 @@ def build_digest_note(conn, ch: dict, info: dict, hub_url: str | None, tz: tzinf
             continue
         items = [_item(r, hub_url, now, tz) for r in rows if r["kind"] == kind]
         if items:
-            items.sort(key=lambda i: rank(i.severity))
+            items.sort(key=_order)
             secs.append(render.Section(label, items))
             tally[kind] = len(items)
     changes = bool(tally)

@@ -162,7 +162,7 @@ restarting:
 | Security checks, CVE checks | Enabled, check every N hours, the EPSS probability that stands in for CISA's Automatable rating |
 | General, Retention | Chart points (hours), Recent changes (days), cleared findings (days); 0 keeps for good |
 | General, Backups | Hours between scheduled backups (blank is automatic, 0 is off), how many to keep |
-| Systems, Remote systems | Whether the hub reads Unraid, OPNsense and UniFi systems at all, and how long a UniFi device is offline before it is a finding |
+| Systems, Remote systems | Whether the hub reads Unraid, OPNsense, UniFi and GitHub systems at all, and how long a UniFi device is offline before it is a finding |
 | Notifications | The hub address alert links point at, and the alert channels (Ntfy, Slack, Discord, email), added and edited on their own pages: see "Alerts and digests" |
 
 Each setting shows its default, the range it accepts and where its current
@@ -1065,6 +1065,29 @@ the page then say which source it could not read, and the others still work.
 
 If the hub is an Unraid container and Test connection can't reach the console,
 see the network note under "Add an Unraid server".
+
+### Add GitHub repositories
+
+The hub reads the open Dependabot alerts of the repositories you list, once an hour, and ranks them like any other CVE.
+
+1. In each repository, open Settings, Advanced Security, and enable Dependabot alerts
+   (https://docs.github.com/en/code-security/dependabot/dependabot-alerts/configuring-dependabot-alerts).
+2. On GitHub, open your profile picture, Settings, Developer settings, Personal access tokens, Fine-grained tokens, and select
+   Generate new token
+   (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token).
+3. Name it `daemonsight`, choose an expiration date and the account that owns the repositories.
+4. Under Repository access choose Only select repositories and pick them.
+5. Under Repository permissions set Dependabot alerts to Read-only. Add nothing else. Generate the token and copy it; it is shown once.
+6. On the hub, press the + in the header ("Add a system"), choose GitHub, give it a name, list the repositories as `owner/name`, one per line,
+   and paste the token.
+7. Press Test connection. It lists each repository and whether it could be read. Then Save.
+8. On the system's Alerts page, set "Reachable from the internet" to No for a repository that never runs anywhere the internet can reach.
+   Yes is the default, and ranks its alerts higher.
+
+When the token expires the hub opens a High finding and keeps showing the last alerts. Edit the system to paste a new one.
+
+No alerts doesn't mean no risk: GitHub raises an alert only after it has reviewed the advisory, which can be days after a flaw is known to be
+exploited. It closes an alert when the repository is fixed, so deploy the fix too.
 
 ### Read CrowdSec bans from an OPNsense firewall
 

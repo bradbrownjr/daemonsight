@@ -141,6 +141,14 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   brings, and Ubiquiti publishes its advisories as web pages with no feed. The
   Updates card says so and links the release notes.
 
+## GitHub repositories
+
+- **Vulnerable packages.** The hub reads each repository's open Dependabot alerts and makes one finding per package, ranked by the same CISA
+  table as your servers, with the version that fixes it.
+- **Exploited flaws first.** One on CISA's exploited list is always High or Critical, even in a development-only package.
+- **Failures are visible.** A refused token, a repository with alerts turned off and a rate limit each say so. None of them looks like "no alerts".
+- **Least privilege.** A fine-grained token with one read permission, and one kind of request.
+
 ## OPNsense and CrowdSec
 
 - **Read over its API.** The hub polls an OPNsense firewall with a dedicated
