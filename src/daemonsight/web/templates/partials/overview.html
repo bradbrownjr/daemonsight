@@ -1,4 +1,4 @@
-{% from "_macros.html" import src, src_button, src_panel, fix_block, howto_block, accept_form, unaccept_form, status_badge with context %}
+{% from "_macros.html" import src, src_button, src_panel, fix_block, entry_block, entry_points, accept_form, unaccept_form, status_badge with context %}
 <div id="live" hx-get="{{ base }}/partials/overview" hx-trigger="every 30s" hx-swap="outerHTML">
 {% if v %}
 {% set t = v.tiles %}
@@ -76,9 +76,9 @@
       <div data-row data-status="{{ f.status.key }}" id="{{ f.id }}" class="list-group-item d-flex gap-3 align-items-start">
         <span class="badge ds-sev {{ f.badge }}">{{ f.label }}</span>
         <div class="ds-min0 flex-fill">
-          <div class="fw-bold">{% if f.link %}<a href="{{ base }}{{ f.link }}" class="text-reset">{{ f.title }}</a>{% else %}{{ f.title }}{% endif %}{{ src("src-fd-" ~ loop.index, f.src) }}
+          <div class="fw-bold">{% if f.link %}<a href="{{ base }}{{ f.link }}" class="text-reset">{{ f.entry.title }}</a>{% else %}{{ f.entry.title }}{% endif %}{{ src("src-fd-" ~ loop.index, f.src) }}
             {{ status_badge(f.status, quiet=True) }}</div>
-          <div class="text-secondary">{{ f.detail }}</div>
+          {{ entry_block(f.entry) }}
           {% if f.accepted and not f.accepted.changed %}
           <div class="mt-1">Note: {{ f.accepted.note }}</div>
           <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
@@ -87,7 +87,6 @@
           </div>
           {% else %}
           {% if f.changed_note %}<div class="text-orange small">{{ f.changed_note }}</div>{% endif %}
-          {{ howto_block(f.howto) }}
           {% if f.fix %}{{ fix_block(f.fix) }}{% endif %}
           <div class="d-flex flex-wrap align-items-baseline gap-3 mt-1 small">
             <span class="text-secondary">Since {{ f.since }}</span>
@@ -136,6 +135,61 @@
     </div>
     {% endif %}
 {% endmacro %}
+
+{% if v.versions %}
+  {% set w = v.versions %}
+  <section class="card mt-4" id="versions" aria-labelledby="versions-title" data-section>
+    <div class="card-header">
+      <h2 class="card-title" id="versions-title">Versions and CVEs</h2>{{ src("src-versions", w.src) }}
+      <div class="card-actions text-secondary"><span class="ds-shown"></span>{% if w.state == 'ok' %}{{ w.total }} known CVE{{ '' if w.total == 1 else 's' }}{% if w.unchecked %} · {{ w.unchecked }} not checked{% endif %}{% endif %}</div>
+    </div>
+    {% if w.state == 'pending' or w.error or w.note %}
+    <div class="card-body small">
+      {% if w.state == 'pending' %}<div class="text-secondary">The hub hasn't compared these versions with Ubiquiti's CVE records yet. It does so within a few minutes.</div>{% endif %}
+      {% if w.error %}<div class="text-red">Ubiquiti's CVE list could not be read: {{ w.error }}. Last read {{ w.ok }}.</div>{% endif %}
+      {% if w.note %}<div class="text-orange">{{ w.note }}</div>{% endif %}
+    </div>
+    {% endif %}
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table" data-table="unifi-versions">
+        <thead><tr><th data-sort="text">Software</th><th data-sort="text">Version now</th><th data-sort="text">CVEs</th><th data-sort="text">All fixed in</th></tr></thead>
+        <tbody>
+          {% for r in w.rows %}
+          <tr data-row>
+            <td data-label="Software"><strong>{{ r.label }}</strong>{% if r.devices %}<div class="text-secondary small">{{ r.devices }}</div>{% endif %}</td>
+            <td data-label="Version now">{{ r.version }}{% if r.source %}<div class="text-secondary small">from {{ r.source }}</div>{% endif %}</td>
+            <td data-label="CVEs" class="text-wrap"><span class="{{ r.cls }}">{{ r.state }}</span>{% if r.why %}<div class="text-secondary small">{{ r.why[:1]|upper }}{{ r.why[1:] }}</div>{% endif %}</td>
+            <td data-label="All fixed in">{{ r.newest or '—' }}{% for s in r.steps[:-1] %}<div class="text-secondary small">{{ s.version }} fixes {{ s.n }}</div>{% endfor %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if w.cves %}
+    <details class="border-top">
+    <summary class="card-body">Show the {{ w.cves|length }} {{ 'most urgent ' if w.more }}CVE{{ '' if w.cves|length == 1 else 's' }}</summary>
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table" data-table="unifi-cves">
+        <thead><tr><th data-sort="text">CVE</th><th data-sort="num">Fix within</th><th data-sort="num">EPSS</th><th data-sort="text">KEV</th><th data-sort="text">Fixed in</th><th data-sort="text">What it is</th></tr></thead>
+        <tbody>
+          {% for c in w.cves %}<tr data-row>
+            <td class="font-monospace" data-label="CVE"><a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">{{ c.cve }}</a></td>
+            <td data-v="{{ c.fix.v }}" data-label="Fix within"><span class="badge {{ c.fix.badge }}" title="{{ c.fix.title }}">{{ c.fix.text }}</span>{% if c.fix.triage %} <span class="badge bg-red-lt" title="This row also asks for forensic triage">+ triage</span>{% endif %}{% if c.floor %} <span class="text-secondary small" title="{{ c.fix.title }}">not rated by CISA yet</span>{% elif c.fix.estimated %} <span class="text-secondary small" title="CISA has not rated this CVE: estimated by DaemonSight">est.</span>{% endif %}</td>
+            <td data-v="{{ c.epss_v }}" data-label="EPSS">{{ c.epss_text }}{% if c.cvss %}<div class="text-secondary small">{{ c.cvss }}{% if not c.floor %}, information only{% endif %}</div>{% endif %}</td>
+            <td data-v="{{ 0 if c.kev else 1 }}" data-label="KEV">{% if c.kev %}<span class="badge bg-red text-red-fg" title="{{ c.kev_name }}">KEV</span>{% else %}—{% endif %}</td>
+            <td data-label="Fixed in">{{ c.fixed }}<div class="text-secondary small">{{ c.label }}</div></td>
+            <td data-label="What it is" class="text-wrap">{{ c.descr }}</td>
+          </tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if w.more %}<div class="card-body text-secondary small">{{ w.more }} more not shown; the most urgent are listed.</div>{% endif %}
+    </details>
+    {% endif %}
+    <div class="card-body text-secondary small">{{ w.notice }}</div>
+    <div class="card-body text-secondary ds-nomatch">Nothing matches the filter.</div>
+  </section>
+  {% endif %}
 
 {% if v.unifi %}
   {% set u = v.unifi %}
@@ -280,7 +334,7 @@
         {% for e in v.events %}
         <div class="list-group-item" data-row>
           <div class="d-flex justify-content-between gap-2"><strong>{{ e.title }}</strong><span class="text-secondary text-nowrap">{{ e.ago }}</span></div>
-          {% if e.detail %}<div class="text-secondary">{{ e.detail }}</div>{% endif %}
+          {% if e.detail %}<div class="text-secondary ds-entry-sum">{{ e.entry.summary }}</div>{% if e.entry.points %}<details class="ds-howto ds-hold mt-1"><summary class="subheader ds-howto-sum">Details</summary>{{ entry_points(e.entry) }}</details>{% endif %}{% endif %}
         </div>
         {% endfor %}
       </div>

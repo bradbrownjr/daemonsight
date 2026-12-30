@@ -85,10 +85,17 @@
 <div class="ds-fix"><pre class="ds-fix-code"><code class="ds-copy-text">{{ text }}</code></pre><button type="button" class="btn btn-sm ds-copy">Copy</button></div>
 {%- endmacro %}
 
-{# The plain-language steps of a finding (hub rules only), numbered. Folded: the label with a solid arrow after
-   it opens them, so a list of findings stays short. Printing opens them all (app.js). #}
-{% macro howto_block(steps) -%}
-{% if steps %}<details class="ds-howto mt-1"><summary class="subheader ds-howto-sum">What to do</summary><ol class="ps-4 mb-1 mt-1">{% for s in steps %}<li>{{ s }}</li>{% endfor %}</ol></details>{% endif %}
+{# The text of a finding (web/entry.py `layout`): its deadline and one short line, then "What to do" and "Details", folded. The live
+   refresh waits while one is open (ds-hold), so a list being read does not close. #}
+{% macro entry_points(e) -%}
+{% if e.points %}<ul class="ds-entry-list">{% for p in e.points %}<li>{{ p.text }}{% if p["items"] %}:<ul class="ds-entry-items{% if p.short %} ds-entry-cols{% endif %}">{% for i in p["items"] %}<li>{{ i }}</li>{% endfor %}{% if p.more %}<li>and {{ p.more }} more</li>{% endif %}</ul>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{%- endmacro %}
+
+{% macro entry_block(e) -%}
+<div class="ds-entry-sum">{% if e.due %}<span class="badge {{ e.due.badge }} me-1">{{ e.due.text }}</span> {% endif %}{{ e.summary }}</div>
+{% if e.steps %}<details class="ds-howto ds-hold mt-1"><summary class="subheader ds-howto-sum">What to do</summary><ol class="ds-entry-list">{% for s in e.steps %}<li>{{ s }}</li>{% endfor %}</ol></details>{% endif %}
+{% if e.points or e.why %}<details class="ds-howto ds-hold mt-1"><summary class="subheader ds-howto-sum">Details</summary>{{ entry_points(e) }}
+{% if e.why %}<div class="fw-bold mt-1">Why this deadline</div><ul class="ds-entry-list">{% for w in e.why %}<li>{% if w.label %}<strong>{{ w.label }}:</strong> {% endif %}{{ w.text }}</li>{% endfor %}</ul>{% endif %}</details>{% endif %}
 {%- endmacro %}
 
 {# Accept a finding with a note. A plain form: it works without scripts. Only

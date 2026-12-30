@@ -450,7 +450,8 @@ def test_the_probe_reads_and_says_what_it_cannot_check(fake):
 def test_the_probe_has_no_way_to_ask_what_the_key_may_do():
     """The check is "is there a self call in the API?". There is none in 11.0.97: the only call that is not about a site, a
     device or a client is /v1/info, which has the version and nothing else."""
-    assert unifi.TEMPLATES.keys() == {"info", "sites", "pending", "devices", "stats", "clients", "wifi", "zones", "policies"}
+    assert unifi.TEMPLATES.keys() == {"info", "sites", "pending", "devices", "stats", "clients", "wifi", "zones", "policies",
+                                       "system", "sysinfo"}          # the console's type and version (test_unifi_cves.py)
     assert not any(w in " ".join(unifi.SHOWN.values()).lower() for w in ("self", "whoami", "/me", "permissions", "roles"))
 
 
@@ -645,20 +646,18 @@ def test_the_pages_work_on_a_phone_every_cell_is_labelled_and_the_nav_lists_them
     assert 'id="ds-sec-devices"' in desktop and 'aria-label="Sections of ' in desktop
 
 
-def test_the_firmware_card_says_plainly_there_is_no_cve_list_and_links_the_release_notes(c, hub_cfg, fake):
+def test_the_firmware_card_says_the_api_names_no_version_and_links_the_release_notes(c, hub_cfg, fake):
     _added(c, hub_cfg, fake)
     home = c.get("/h/net1/").text
-    assert "No CVE list: Ubiquiti publishes no feed of security advisories" in home
+    assert "The API does not say which version an update brings." in home and "publishes no feed" not in home
     assert 'href="https://community.ui.com/releases"' in home and "Release notes" in home
-    assert "Why no CVEs are listed" in home and "Security Advisory Bulletins" in home and "does not guess" in home
-    # the finding says the same, with its steps
     f = open_rules(conn_of(hub_cfg))[("unifi.fw_update", "firmware")]
-    assert "can't list the CVEs these updates fix" in f["detail"] and "Update Available" in f["howto"]
-    # nothing was fetched from anywhere else for it: the poller talks to the controller only
+    assert "not which version it brings" in f["detail"] and "Update Available" in f["howto"]
+    # the poller talks to the controller only: the CVE data is the chore's (tests/test_unifi_cves.py)
     assert {r.url.host for r in fake.requests} == {"unifi.test"}
-    # and no CVE finding or CVE row was invented
-    assert not [r for r in conn_of(hub_cfg).execute("SELECT rule FROM findings WHERE host='net1'") if r["rule"].startswith("cve.")]
-    assert not re.search(r"CVE-\d{4}-\d", home)
+    # with CVE checks off (this fixture) the card says so, and no CVE is shown or made a finding
+    assert "CVE checks are off" in home and not re.search(r"CVE-\d{4}-\d", home)
+    assert not [r for r in conn_of(hub_cfg).execute("SELECT rule FROM findings WHERE host='net1'") if "cve" in r["rule"]]
 
 
 def test_a_row_panel_shows_the_get_request_with_a_placeholder(c, hub_cfg, fake):

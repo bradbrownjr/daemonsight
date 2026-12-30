@@ -87,6 +87,7 @@ capabilities each source needs is listed under "To verify".
 | EPSS | `https://epss.empiricalsecurity.com/epss_scores-current.csv.gz` | hub, 24 h | All scores. Free, no registration; FIRST asks for attribution. [26][27] |
 | CISA KEV | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | hub, 24 h | CC0 1.0. [28] |
 | CISA's SSVC rating (Automatable, Technical Impact) | `https://cveawg.mitre.org/api/cve/<CVE-ID>` | hub, a CVE at a time, again after 7 days | The CVE Services record of each CVE the hub has matched; its "CISA-ADP" container has the rating, and the record's CVSS is kept for display. No key. [86][87] |
+| Ubiquiti's CVEs | `https://services.nvd.nist.gov/rest/json/cves/2.0` for the list, CVE.org for each record | hub, 6 h, only with a UniFi system | See "UniFi Network". This product uses the NVD API but is not endorsed or certified by the NVD. [113] |
 
 Not used: Trivy. Two of its releases were compromised (GHSA-69fq-xp46-6x23
 and GHSA-mcj4-mphf-j9ff), and a scanner binary on every host is the
@@ -869,9 +870,7 @@ Per the core rule in "Goal", these gaps are on the roadmap:
   pending updates and Debian CVEs with no wider API role. Proxmox's own
   packages (`pve-*`, `proxmox-*`) aren't in Debian's tracker; research whether
   Proxmox publishes advisories for them before building.
-- **UniFi:** done as far as it can be: Ubiquiti publishes no machine-readable
-  advisory data, so the card says so and links the release notes (see "UniFi
-  Network").
+- **UniFi:** done, from Ubiquiti's own CVE records (see "UniFi Network").
 - **FortiGate, Meraki, Aruba, XCP-ng:** each design lists where its
   firmware or patch advisories come from, or says none exist.
 
@@ -1201,7 +1200,7 @@ secret, the database, `cve.db` and the saved feed files in `cve/` (about 60
 MB; not backed up, since the hub downloads them again), `backups/` and
 `daemonsight.log` (`log_file`, rotated at 5 MB, four files). The hub needs
 outbound HTTPS to `security-tracker.debian.org`, `epss.empiricalsecurity.com`,
-`www.cisa.gov` and `cveawg.mitre.org`, plus `secdb.alpinelinux.org` for Alpine images, `api.github.com` for a GitHub system and `codeload.github.com` for an OPNsense firewall with a release
+`www.cisa.gov` and `cveawg.mitre.org`, plus `secdb.alpinelinux.org` for Alpine images, `api.github.com` for a GitHub system, `services.nvd.nist.gov` for a UniFi system and `codeload.github.com` for an OPNsense firewall with a release
 update pending; it works without them, with `cve.feed_stale` after 3 days. The remote sources (OPNsense, Unraid)
 run in the hub, since they are API calls from the LAN.
 
@@ -1408,7 +1407,7 @@ CISA-ADP container, have no Automatable and Technical Impact. Then:
   and that about the 90th percentile, at the time a probability of roughly 0.04, matches the effort of patching every CVSS Critical
   [88]. The default is that number. This is an estimate and it says so.
 - Technical Impact is "partial".
-- Every estimated value is labelled "estimated by DaemonSight" in the finding's "What to do" panel and on the page. A CVE with no
+- Every estimated value is labelled "estimated by DaemonSight" in the finding's Details and on the page. A CVE with no
   EPSS score at all counts as not automatable.
 
 **The vendor rule.** Debian's urgency `unimportant` and Ubuntu's priority `negligible` are the distribution's own statement that
@@ -2663,7 +2662,7 @@ certificate is not built.
 
 ### UniFi Network
 
-Done, and not yet seen against a live controller (see "Unverified" below). The hub reads the UniFi Network Integration
+Done; what has not been seen live is under "Unverified" below. The hub reads the UniFi Network Integration
 API with one API key in the `X-API-KEY` header. Every request is a GET. Each source is stored as a `unifi_*` snapshot,
 polled by `remote/poll.py`, turned into findings by `remote/unifi_rules.py`, and shown on the controller's own pages
 (Overview, Devices, Wi-Fi, Report).
@@ -2679,6 +2678,7 @@ console serves it at `https://<console>/proxy/network/integration`. Lists are pa
 | `unifi_info` | `/v1/info` (application version), `/v1/sites`, and per site `/clients` asked with `limit=0`, which gives only the count | the interval |
 | `unifi_devices` | `/v1/sites/{siteId}/devices` (name, model, state, firmware, `firmwareUpdatable`, `supported`, features), `/v1/pending-devices`, and for a device that is not online `/devices/{deviceId}/statistics/latest` (`lastHeartbeatAt`; at most 20 a poll) | the interval |
 | `unifi_wifi` | `/v1/sites/{siteId}/wifi/broadcasts` (name, enabled, security type, bands, hotspot type) | 5 minutes, or the interval if longer |
+| `unifi_console` | outside the Integration API: `/api/system` (only `hardware.shortname`) and `/proxy/network/api/s/{site}/stat/sysinfo` (only `console_display_version`); a refusal of either is not a refused key | 5 minutes, or the interval if longer |
 | `unifi_gateway` | only when a site has a device with the `gateway` feature: `/firewall/zones` and `/firewall/policies` | 5 minutes, or the interval if longer |
 
 The whitelist is these path patterns and nothing else, each compared as a whole string with its query. A detail path,
@@ -2717,16 +2717,34 @@ finding returns as Changed when that changes).
 The API has no offline time, so the hub counts from its first sight of the state, or from the device's last heartbeat
 when that is earlier, so an outage that began before the hub looked is dated correctly at the first poll.
 
-**Updates and CVEs.** The core rule is that an update comes with the CVEs it fixes. For UniFi this cannot be done, and the
-card says so. The API gives a flag (`firmwareUpdatable`) and no target version, so a pending update cannot be matched to
-anything. Ubiquiti publishes its security advisories as "Security Advisory Bulletins" posts on community.ui.com, with no
-feed or API to read them from, and releases at https://community.ui.com/releases. CVE.org holds records for the Network
-Application (with version ranges), but there is no list to discover them from and nothing maps a device's firmware to one.
-So DaemonSight does not guess a mapping, does not rank anything with `cve/priority.py`, and invents no CVE. The Overview's
-Firmware updates card lists the devices with an update waiting, links the release notes and states that Ubiquiti
-publishes no machine-readable advisory data; its (i) panel gives the reasons and the CISA BOD 26-04 entries a mapping
-would use (network devices count as exposed). A follow-up could match the Network Application's own version against its
-CVE.org records, which would cover the controller and not the devices.
+**Versions and CVEs** (`cve/ubiquiti.py`, `remote/unifi_cves.py`, rules in `remote/unifi_rules.py`). Ubiquiti's bulletins are web pages, but
+it is its own CVE numbering authority, and its CVE records name the product and the first fixed version. The hub compares those with
+what the controller runs.
+
+- *Which CVEs.* NVD's CVE API 2.0 [113], two requests at most every 6 hours, 6 seconds apart: every CVE whose source is Ubiquiti
+  (`sourceIdentifier=fe490ce8-0395-4072-90d8-2707e1bdf984`), and those HackerOne filed that mention UniFi (Ubiquiti's older ones). NVD
+  allows 5 requests in 30 seconds without a key and asks for at most one pull every 2 hours. The requests are the same for every hub.
+  An empty or partial answer is an error and the last good copy stays.
+- *Which versions.* Each CVE's own record at CVE.org [86], once and again when NVD's `lastModified` moves. Only `lessThan` and
+  `lessThanOrEqual` ranges of vendor Ubiquiti count. A lower bound equal to the upper one is read as "every version below", because
+  Ubiquiti writes many records that way. A record without a usable range is skipped, not guessed.
+- *What runs.* UniFi Network from `/v1/info`; access points, switches and gateways from the device list's firmware; a console's UniFi OS
+  from `console_display_version` in `stat/sysinfo`, a field outside the Integration API [114]. UniFi OS Server reports no version the key
+  can read. In a container on an Unraid system the hub reads, the hub finds the container by the port in the controller's address and
+  takes the version from the label of the image it runs, for the images in `OS_IMAGES`, whose maintainers put the UniFi OS version there.
+  In every other case `unifi.os_unchecked` says that UniFi OS is not checked and why. `ucore_version` is another component's version
+  and is not used.
+- *Findings.* `unifi.cves`, one for each kind of software, with the version that fixes them all and what each step on the way fixes.
+  Severity and deadline come from `cve/priority.py`, exposed (a network device or its controller). DaemonSight's own addition: a CVE that
+  Ubiquiti scores 9.0 or more and CISA has not rated is High, 14 days, until CISA rates it. Without it a new critical flaw would sit at
+  Medium for the days CISA needs. While a source is unread or a new version is not matched yet, the open finding stays as it is.
+- *Not covered.* Protect, Access, Talk and Connect; UniFi OS Server in a container on a host with a collector; which CVEs a waiting
+  device update fixes, since the API gives a flag (`firmwareUpdatable`) and no target version.
+
+| Rule | Severity | Raised when | Accept basis |
+|------|----------|-------------|--------------|
+| `unifi.cves` | from the CISA table, with the floor above | a version that runs is in the affected range of at least one CVE record | the versions and the CVE ids |
+| `unifi.os_unchecked` | low | the controller runs UniFi OS and its version is not known | the reason |
 
 **What the API does not give.** There is no latest controller version, so there is no "controller is out of date"
 finding and the page says it cannot tell. There is no NAT or port-forward operation, so the gateway rule reads firewall
@@ -2734,7 +2752,7 @@ policies and the page says it lists no port forwards. There is no target firmwar
 WPA3-only and WAN-down findings were left out: the first two are not requested and WAN-down needs an endpoint this
 version's document does not list for it.
 
-**Pages.** Overview (findings, a Firmware updates card, at a glance, recent changes), Devices (controller and sites,
+**Pages.** Overview (findings, Versions and CVEs, Firmware updates, at a glance, recent changes), Devices (controller and sites,
 devices, devices waiting for adoption, gateway firewall), Wi-Fi (networks with security type, bands and guest portal) and
 Report. Each table has (i) panels naming the GET request with a `$KEY` placeholder; Manage on the Hosts page opens the
 edit page.
@@ -2742,8 +2760,9 @@ edit page.
 **TLS.** UniFi OS presents a self-signed certificate unless one is installed, so the certificate pin applies as for the
 other systems.
 
-**Unverified.** Nothing here has been run against a controller; replies are synthetic, in the shape of the 11.0.97
-document. Only a live controller can confirm: that a View Only admin can create an Integrations key at all, and that its
+**Unverified.** The hub reads one live controller, UniFi OS Server with UniFi Network 10.6 and two access points; `/api/system` and
+the CVE match were checked against it. Not seen live: a console (`console_display_version`, and that a gateway's firmware is its UniFi OS
+version), a switch and a gateway. The other replies are synthetic, in the shape of the 11.0.97 document. Still to confirm: that a View Only admin can create an Integrations key at all, and that its
 key can read everything above and cannot write; what `statistics/latest` returns for an offline device (the heartbeat
 dating depends on it); the name of the zone for the internet ("External") and whether the policies UniFi makes for a port
 forward appear as ALLOW policies from it; the menu names used in the how-tos (Admins, Integrations, Devices, Settings, WiFi,
@@ -3844,3 +3863,5 @@ The collector must stay light:
 110. GitHub changelog, 2021-07-26, "Expiration options for personal access tokens" (the response header), read 2026-12-29: https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/
 111. Docker, "Linux post-installation steps" (the docker group and root-level privileges), read 2026-12-29: https://docs.docker.com/engine/install/linux-postinstall/
 112. Docker, "Configure logging drivers" ("By default, no log-rotation is performed"; existing containers keep the old setting) and "JSON File logging driver" (`max-size` "Defaults to -1 (unlimited)"), read 2026-12-30: https://docs.docker.com/engine/logging/configure/ ; https://docs.docker.com/engine/logging/drivers/json-file/
+113. NVD, CVE API 2.0 (`sourceIdentifier`, `keywordSearch`, `resultsPerPage` up to 2,000): https://nvd.nist.gov/developers/vulnerabilities ; rate limits, the 6-second pause and the notice to show: https://nvd.nist.gov/developers/start-here , read 2026-12-30
+114. aiounifi, the system information model (`console_display_version`, `ubnt_device_type`): https://github.com/Kane610/aiounifi/blob/master/aiounifi/models/system_information.py , read 2026-12-30. Ubiquiti does not document this endpoint

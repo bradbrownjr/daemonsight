@@ -149,9 +149,10 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   adoption, an open Wi-Fi network that is not a guest portal, WEP or original
   WPA if a controller reports them, and a gateway policy that lets the internet
   in.
-- **CVEs.** Not listed. The API says an update exists, not which version it
-  brings, and Ubiquiti publishes its advisories as web pages with no feed. The
-  Updates card says so and links the release notes.
+- **CVEs.** Compares UniFi OS, UniFi Network, access points, switches and
+  gateways with Ubiquiti's CVE records, and says which version fixes them. A
+  version the hub can't tell is reported as not checked. UniFi OS Server's
+  version is known only in a container on an Unraid system the hub also reads.
 
 ## GitHub repositories
 

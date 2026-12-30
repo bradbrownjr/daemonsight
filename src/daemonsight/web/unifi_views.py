@@ -12,7 +12,8 @@ import time
 
 from .. import db, findings as rules
 from ..config import Config
-from ..remote import store, unifi, unifi_rules
+from ..cve import ubiquiti
+from ..remote import store, unifi, unifi_cves, unifi_rules
 from . import provenance as prov
 from . import views
 from .views import fmt_ago, fmt_duration, status_of
@@ -68,6 +69,46 @@ def _site(d: dict | None, sid: str) -> str:
 
 # --- Overview --------------------------------------------------------------------------------------------------
 
+CVES_SHOWN = 100
+SEV_BADGE = {"critical": "bg-red-lt", "high": "bg-orange-lt", "medium": "bg-yellow-lt", "low": "bg-secondary-lt"}
+
+
+def versions(conn, cfg: Config, url: str | None) -> dict:
+    """The Versions and CVEs card: what runs, whether it could be checked, and every CVE that affects it."""
+    cv = unifi_cves.load(cfg, conn, cfg.host_id)
+    rows, cves = [], []
+    for i in cv["items"]:
+        n = len(i["cves"])
+        if i["reading"]:
+            state, cls = "Not read yet", "text-secondary"
+        elif not i["version"]:
+            state, cls = "Not checked", "text-orange"
+        elif cv["state"] == "off":
+            state, cls = "CVE checks are off", "text-secondary"
+        elif cv["state"] != "ok":
+            state, cls = "Being checked", "text-secondary"
+        else:
+            state, cls = (f"{n} CVE{'' if n == 1 else 's'}", "text-red") if n else ("No known CVEs", "text-green")
+        steps = unifi_cves.steps_by_version(i["cves"])
+        rows.append({"label": i["label"], "devices": ", ".join(sorted(i["devices"])[:12]) + (f" and {len(i['devices']) - 12} more" if len(i["devices"]) > 12 else ""),
+                     "version": i["version"] or "—", "source": i["source"] if i["version"] else "", "state": state, "cls": cls, "why": i["why"] if not i["version"] else "",
+                     "newest": i["newest"], "steps": [{"version": v, "n": k} for v, k in steps] if len(steps) > 1 else []})
+        for c in i["cves"]:
+            fix = views.fix_cell(c, unifi_cves.EXPOSURE.why)
+            if c["floor"]:
+                fix = {**fix, "text": f"{c['days']} days", "v": c["days"] * 10 + 1, "badge": SEV_BADGE[c["severity"]], "estimated": False,
+                       "title": "Ubiquiti rates it Critical and CISA has not rated it yet: DaemonSight treats it as High until CISA does"}
+            cves.append({"cve": c["cve"], "url": unifi_cves.cve_url(c["cve"]), "label": i["label"], "fix": fix, "floor": c["floor"], "kev": c["kev"], "kev_name": c.get("kev_name") or "",
+                         "epss_text": views.priority.epss_text(c["epss"], c.get("pctile")) if c["epss"] is not None else "—",
+                         "epss_v": views._sortval(c["epss"]), "cvss": views.cvss_text(c), "fixed": c["fixed"] or "not named", "descr": c["descr"],
+                         "order": (c["days"] is None, c["days"] or 0, views.priority.sort_key(c))})
+    cves.sort(key=lambda c: c["order"])
+    total = len({c["cve"] for c in cves})
+    unchecked = sum(1 for r in rows if r["state"] == "Not checked")
+    return {"rows": rows, "cves": cves[:CVES_SHOWN], "more": max(0, len(cves) - CVES_SHOWN), "total": total, "unchecked": unchecked, "state": cv["state"],
+            "error": cv["error"], "note": cv["note"], "ok": _ago(cv["ok_at"]), "notice": ubiquiti.NOTICE, "src": prov.unifi_versions(url)}
+
+
 def overview(conn, cfg: Config) -> dict:
     host = cfg.host_id
     snaps = db.get_snapshots(conn, host)
@@ -93,6 +134,10 @@ def overview(conn, cfg: Config) -> dict:
             glance.append({"title": "Waiting for adoption", "value": str(len(dev["pending"])), "alert": "check them", "link": "/devices#pending"})
         n_up = sum(1 for x in devices if x["updatable"])
         glance.append({"title": "Firmware updates", "value": f"{n_up} waiting" if n_up else "None waiting", "link": "/#updates"})
+    ver = versions(conn, cfg, url)
+    if ver["state"] == "ok":
+        glance.append({"title": "Known CVEs", "value": str(ver["total"]) if ver["total"] else "None in what was checked",
+                       "alert": f"{ver['unchecked']} not checked" if ver["unchecked"] else None, "link": "/#versions"})
     if wifi:
         nets = wifi["networks"]
         open_ = [n for n in nets if n["enabled"] and n["security"] == "OPEN" and not unifi.is_guest(n)]
@@ -110,14 +155,14 @@ def overview(conn, cfg: Config) -> dict:
                "rows": [{"anchor": unifi_rules.dev_anchor(x), "name": x["name"], "model": x["model"] or "—", "kind": unifi.kind_of(x),
                          "firmware": x["firmware"] or "—", "since": _ago(x["update_since"]) if x.get("update_since") else "just now"}
                         for x in waiting][:100],
-               "short": "No CVE list: Ubiquiti publishes no feed of security advisories, and the API does not say which version an update brings.",
+               "short": "The API does not say which version an update brings.",
                "releases": unifi.RELEASES_URL,
                "src": prov.unifi_updates(), }
     return {
         "host": views._host(cfg, snaps), "tiles": None, **views.findings_overview(conn, host),
         "events": views.events_list(conn, host), "glance": glance,
         "sources": {k: v for k, v in _states(snaps).items() if v["state"] != "ok"},
-        "top": None, "firmware": None, "resources": None, "unifi": updates,
+        "top": None, "firmware": None, "resources": None, "unifi": updates, "versions": ver,
         "src": {"findings": prov.section("findings", cfg), "events": prov.section("events", cfg),
                 "updates": prov.unifi_updates()},
     }

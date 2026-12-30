@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 -- One row per feed: when it was tried, when it last answered, and what it said.
@@ -111,6 +111,29 @@ CREATE TABLE IF NOT EXISTS opn_adv (
     fetched_at REAL,
     tried_at   REAL,
     detail     TEXT
+) WITHOUT ROWID;
+
+-- Ubiquiti's CVEs, only while the hub reads a UniFi controller (cve/ubiquiti.py). `ui_cve` is NVD's list: `modified` is NVD's
+-- date, `read_modified` the one the CVE record was last read at (NULL: never read). `ui_affected` is what the records say:
+-- `name` is the product's name for comparing, `low`, `fixed` (below this) and `last` (up to this) are "" when the record has none.
+CREATE TABLE IF NOT EXISTS ui_cve (
+    cve           TEXT PRIMARY KEY,
+    modified      TEXT NOT NULL,
+    descr         TEXT NOT NULL,
+    read_modified TEXT,
+    read_at       REAL,
+    tried_at      REAL,
+    detail        TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS ui_affected (
+    cve     TEXT NOT NULL,
+    name    TEXT NOT NULL,
+    product TEXT NOT NULL,
+    low     TEXT NOT NULL,
+    fixed   TEXT NOT NULL,
+    last    TEXT NOT NULL,
+    PRIMARY KEY (cve, name, low, fixed, last)
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS cve (

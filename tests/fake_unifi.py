@@ -62,6 +62,8 @@ def default_replies() -> dict:
              "securityConfiguration": {"type": "OPEN"}},
         ]},
         "stats": {},
+        "system": None,           # /api/system: None is a self-hosted Network application, which has no such page (404)
+        "sysinfo": {},            # one row of stat/sysinfo
         "zones": {SITE: [{"id": ZONE_EXT, "name": "External", "networkIds": [], "metadata": {"origin": "SYSTEM_DEFINED"}},
                          {"id": ZONE_INT, "name": "Internal", "networkIds": [], "metadata": {"origin": "SYSTEM_DEFINED"}},
                          {"id": ZONE_GW, "name": "Gateway", "networkIds": [], "metadata": {"origin": "SYSTEM_DEFINED"}}]},
@@ -86,6 +88,8 @@ def with_gateway(replies: dict, allow_in: bool = False) -> dict:
 
 UUID = r"[0-9a-fA-F-]{36}"
 ROUTES = [
+    ("system", re.compile(r"^/api/system$")),
+    ("sysinfo", re.compile(r"^/proxy/network/api/s/default/stat/sysinfo$")),
     ("info", re.compile(rf"^{PREFIX}/v1/info$")),
     ("sites", re.compile(rf"^{PREFIX}/v1/sites$")),
     ("pending", re.compile(rf"^{PREFIX}/v1/pending-devices$")),
@@ -108,6 +112,7 @@ class FakeUnifi:
         self.fail: Exception | None = None
         self.status: int | None = None
         self.deny: set[str] = set()
+        self.refuse: set[str] = set()     # "system", "sysinfo": answers 401, as for a key those pages do not take
         self.server_cert: str | None = None
         self.replies = default_replies()
 
@@ -134,6 +139,12 @@ class FakeUnifi:
             offset, limit = int(q.get("offset", 0)), int(q.get("limit", 25))
             site = m.group(1) if m.groups() else None
             r = self.replies
+            if name in ("system", "sysinfo") and name in self.refuse:
+                return httpx.Response(401, text="Unauthorized")
+            if name == "system":
+                return httpx.Response(200, json=copy.deepcopy(r["system"])) if r["system"] else httpx.Response(404, text="Not Found")
+            if name == "sysinfo":
+                return httpx.Response(200, json={"meta": {"rc": "ok"}, "data": [copy.deepcopy(r["sysinfo"])]})
             if name == "info":
                 return httpx.Response(200, json=copy.deepcopy(r["info"]))
             if name == "sites":

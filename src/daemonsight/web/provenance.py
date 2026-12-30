@@ -912,6 +912,8 @@ UNIFI_CURL = {
     "clients": "/v1/sites/SITE_ID/clients?offset=0&limit=0", "wifi": "/v1/sites/SITE_ID/wifi/broadcasts?offset=0&limit=200",
     "zones": "/v1/sites/SITE_ID/firewall/zones?offset=0&limit=200", "policies": "/v1/sites/SITE_ID/firewall/policies?offset=0&limit=200",
 }
+# The two calls outside the Integration API, from the console's root.
+UNIFI_ROOT_CURL = {"system": "/api/system", "sysinfo": "/proxy/network/api/s/default/stat/sysinfo"}
 
 
 UNIFI_NOTES = {
@@ -923,6 +925,7 @@ UNIFI_NOTES = {
                                         "device's last heartbeat when that is earlier")],
     "unifi_wifi": [plain("Passwords", "Never read. The list holds only each network's security type; the detail of one network, "
                                        "which carries its passphrase, is never requested")],
+    "unifi_console": [plain("Kept", "Only the console's type and its UniFi OS version. Both replies hold names and addresses, which are dropped")],
     "unifi_gateway": [plain("Port forwards", "The API lists none. Firewall policies are read instead, and only on a site with a gateway")],
 }
 
@@ -933,14 +936,14 @@ def unifi_section(source: str, url_: str | None = None, interval: int = 60) -> d
     from ..remote import unifi
     src = unifi.SOURCES[source]
     every = f"{max(unifi.SLOW_SECONDS, interval) // 60} min" if src.tier == unifi.SLOW else f"{interval} s"
-    base = (url_ or "https://CONTROLLER") + unifi.PREFIX
+    root = url_ or "https://CONTROLLER"
     entries = [plain("UniFi web UI", src.menu), plain("How often", f"The hub reads it every {every}"),
                plain("Who may read it", "The admin the key belongs to. The hub's key should be a View Only admin's"),
                plain("The API", f"UniFi Network {unifi.SPEC_URL.split('/')[4]}: {unifi.SPEC_URL}")]
     entries += UNIFI_NOTES.get(source, [])
     for k in src.paths:
         entries.append(text("The same read-only request, with the key in $KEY",
-                            f"curl -s -H \"X-API-KEY: $KEY\" {q(base + UNIFI_CURL[k])}"))
+                            f"curl -s -H \"X-API-KEY: $KEY\" {q(root + (UNIFI_ROOT_CURL.get(k) or unifi.PREFIX + UNIFI_CURL[k]))}"))
     if url_:
         entries.append(plain("curl and a self-signed certificate", "add --cacert with the certificate you pinned, or -k on a network you trust"))
     return {"title": src.title, "read": "UniFi Network Integration API, GET only: " + ", ".join(unifi.SHOWN[k] for k in src.paths),
@@ -959,19 +962,39 @@ def unifi_row(title: str, source: str, url_: str | None, extra: list[dict] | Non
 def unifi_updates() -> dict:
     """The panel of the firmware card: what the API says about an update, and why there is no CVE list."""
     from ..remote import unifi
-    return {"title": "Firmware updates and their CVEs",
-            "read": "The device list's firmwareUpdatable flag. The UniFi Network API names no version for the update, and gives no "
-                    "advisory or CVE for it",
-            "entries": [plain("Why no CVEs are listed", "Ubiquiti publishes its Security Advisory Bulletins as pages on its community "
-                                                         "site, with no feed or documented API, and the UniFi API does not say which "
-                                                         "version an update brings. There is nothing reliable to match, and DaemonSight "
-                                                         "does not guess"),
-                        plain("What would change it", "A feed of advisories with the fixed firmware version for each device model, "
-                                                      "and an API that names the version an update brings. DaemonSight does not guess a match"),
+    return {"title": "Firmware updates",
+            "read": "The device list's firmwareUpdatable flag. The UniFi Network API names no version for the update",
+            "entries": [plain("CVEs", "The Versions and CVEs card lists those in the firmware that runs now. Which of them an update fixes "
+                                      "can't be said, because the API doesn't name the version it brings"),
                         url("Release notes and security advisory bulletins", unifi.RELEASES_URL, unifi.RELEASES_URL),
-                        url("The API's device fields", unifi.SPEC_URL, unifi.SPEC_URL),
-                        plain("If a match existed", "A UniFi device is a network device, so it would count as exposed; its CVEs would get "
-                                                    "their deadline from CISA BOD 26-04 like every other finding"),
+                        url("The API's device fields", unifi.SPEC_URL, unifi.SPEC_URL)]}
+
+
+def unifi_versions(url_: str | None = None) -> dict:
+    """The panel of the Versions and CVEs card: where each version and each CVE comes from, and how the deadline is set."""
+    from ..cve import records, ubiquiti
+    from ..remote import unifi, unifi_cves
+    root = url_ or "https://CONTROLLER"
+    return {"title": "Versions and CVEs",
+            "read": "The version of each part this controller runs, compared by the hub with the affected versions in Ubiquiti's CVE records",
+            "entries": [plain("Which CVEs exist", "NVD's list of the CVEs Ubiquiti filed, and the UniFi ones HackerOne filed before May 2026, "
+                                                  f"read every {ubiquiti.LIST_HOURS:g} hours. The request is the same for every hub: nothing "
+                                                  "about your controller is sent"),
+                        cmd("The same list", f"curl -s {q(ubiquiti.NVD_URL + '?' + ubiquiti.QUERIES[0])}"),
+                        plain("Which versions are affected", "Each CVE's own record at CVE.org, read again when NVD says it changed"),
+                        url("CVE Services API", records.DOCS, "GET https://cveawg.mitre.org/api/cve/<CVE-ID>"),
+                        plain("UniFi OS Server's version", "The controller doesn't report it. In a container on an Unraid system the hub reads, it "
+                                                           f"comes from the image's label {unifi_cves.VERSION_LABEL}, for images known to put it there: "
+                                                           + ", ".join(unifi_cves.OS_IMAGES)),
+                        text("The console's type and version, with the key in $KEY",
+                             f"curl -s -H \"X-API-KEY: $KEY\" {q(root + UNIFI_ROOT_CURL['sysinfo'])}"),
+                        plain("Not checked", "The other UniFi applications (Protect, Access, Talk, Connect): the hub doesn't read their versions"),
+                        url("Ubiquiti's bulletins", unifi.RELEASES_URL, unifi.RELEASES_URL),
+                        plain("Exposure", f"These count as publicly exposed: {unifi_cves.EXPOSURE.why}"),
+                        plain("New and not rated yet", f"A CVE that Ubiquiti rates Critical (CVSS {unifi_cves.UNRATED_CRITICAL:g} or more) and CISA has "
+                                                       f"not rated is High at least, due in {unifi_cves.UNRATED_DAYS} days, until CISA rates it. "
+                                                       "DaemonSight's own rule"),
+                        plain("NVD", ubiquiti.NOTICE),
                         *prioritisation()]}
 
 

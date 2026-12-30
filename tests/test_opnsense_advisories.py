@@ -307,7 +307,7 @@ def test_a_database_from_before_the_table_gives_nothing_and_an_older_one_gains_i
     assert adv.cached(r) == {} and adv.generation(r) == "adv:0:0"
     r.close()
     conn = store.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 6
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 7
     assert conn.execute("SELECT COUNT(*) FROM opn_adv").fetchone()[0] == 0
     conn.close()
 

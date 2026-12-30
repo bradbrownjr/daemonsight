@@ -15,6 +15,9 @@ What the API cannot say, and what this module does about it (docs/DESIGN.md, "Un
   cannot match a pending update to a security advisory (see the card on the Overview page).
 * The newest Network application version. `/v1/info` has only the installed one, so there is no "controller is out of
   date" finding.
+* The UniFi OS version. Two GETs outside the document answer part of it (`read_console`): `/api/system` names the type of console
+  ("UOSSERVER", "UDMPRO"), and the Network application's `stat/sysinfo` has `console_display_version` on a console. UniFi OS Server
+  reports no version anywhere this key can read; remote/unifi_cves.py says where it comes from then.
 * Port forwards. The document has no NAT operation. The gateway rule reads firewall policies instead.
 
 Secrets in replies. The Wi-Fi list (`GET /v1/sites/{siteId}/wifi/broadcasts`) carries only the security type of each
@@ -55,6 +58,8 @@ TEMPLATES = {
     "wifi": rf"{_P}/v1/sites/{_UUID}/wifi/broadcasts{_PAGE}",
     "zones": rf"{_P}/v1/sites/{_UUID}/firewall/zones{_PAGE}",
     "policies": rf"{_P}/v1/sites/{_UUID}/firewall/policies{_PAGE}",
+    "system": r"/api/system",
+    "sysinfo": r"/proxy/network/api/s/[A-Za-z0-9_-]{1,40}/stat/sysinfo",
 }
 PATTERNS = tuple(re.compile(p) for p in TEMPLATES.values())
 # The same, written the way the docs and the source panels show them.
@@ -63,6 +68,7 @@ SHOWN = {
     "stats": "/v1/sites/{siteId}/devices/{deviceId}/statistics/latest", "clients": "/v1/sites/{siteId}/clients (count only: limit=0)",
     "wifi": "/v1/sites/{siteId}/wifi/broadcasts", "zones": "/v1/sites/{siteId}/firewall/zones",
     "policies": "/v1/sites/{siteId}/firewall/policies",
+    "system": "/api/system", "sysinfo": "/proxy/network/api/s/{site}/stat/sysinfo",
 }
 RELEASES_URL = "https://community.ui.com/releases"
 API_DOCS_URL = "https://developer.ui.com/network/v11.0.97/gettingstarted"
@@ -101,6 +107,7 @@ SOURCES: dict[str, Source] = {s.name: s for s in (
     Source("unifi_wifi", "Wi-Fi networks", SLOW, "UniFi Network, Settings, WiFi", ("wifi",)),
     Source("unifi_gateway", "Gateway firewall", SLOW, "UniFi Network, Settings, Policy Table (zone-based firewall)",
            ("zones", "policies"), optional=True),
+    Source("unifi_console", "UniFi OS", SLOW, "UniFi OS, the version is under Settings, Control Plane", ("system", "sysinfo"), optional=True),
 )}
 SNAPSHOT_PREFIX = "unifi_"
 
@@ -323,6 +330,29 @@ async def read_gateway(rest: Rest, sites: list[dict], devices: dict | None) -> d
     return {"present": True, "zones": zones, "policies": policies, "sites": {s["id"]: s["name"] for s in sites}}
 
 
+async def read_console(rest: Rest, sites: list[dict]) -> dict:
+    """{"type", "version"}: the console's type ("" when nothing at this address is UniFi OS: a self-hosted Network application)
+    and its UniFi OS version ("" when it does not say). Only those two values are kept; both replies hold names and addresses.
+    These calls are outside the Integration API, so a controller that refuses one is not a refused key."""
+    async def ask(path: str):
+        try:
+            return await rest.get(path)
+        except RemoteError as exc:
+            if exc.kind in ("tls", "unreachable"):
+                raise
+            return None
+    system = await ask("/api/system")
+    hw = system.get("hardware") if isinstance(system, dict) and isinstance(system.get("hardware"), dict) else {}
+    kind = text(hw.get("shortname"), 40)
+    version = ""
+    ref = next((s["ref"] for s in sites if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", s.get("ref") or "")), "")
+    if kind and ref:
+        d = await ask(f"/proxy/network/api/s/{ref}/stat/sysinfo")
+        rows = _dicts(d.get("data")) if isinstance(d, dict) else []
+        version = text(rows[0].get("console_display_version"), 40) if rows else ""
+    return {"type": kind, "version": version}
+
+
 def forbidden_data(src: Source) -> dict:
     return {"available": False, "reason": f"The admin this key belongs to may not read {src.title.lower()} (HTTP 403)."}
 
@@ -361,6 +391,7 @@ async def read_all(rest: Rest, snaps: dict, now: float, interval: int) -> dict[s
     fresh = results.get("unifi_devices")
     dev_data = fresh[2] if fresh and fresh[0] else (old_dev.data if old_dev else None)
     await run("unifi_gateway", lambda: read_gateway(rest, sites, dev_data))
+    await run("unifi_console", lambda: read_console(rest, sites))
     return results
 
 

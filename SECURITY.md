@@ -363,7 +363,10 @@ follow the same rules.
   (the same class as for OPNsense), to a fixed list of path patterns: the list
   endpoints for sites, devices, pending devices, Wi-Fi networks, firewall zones
   and policies, a device's statistics, and a client list asked only for its
-  count (`limit=0`). It refuses any other path before anything is sent, so no
+  count (`limit=0`), plus two pages outside that API, `/api/system` and the
+  Network application's `stat/sysinfo`. Those two replies hold names and
+  addresses; the hub keeps only the console's type and its UniFi OS version.
+  It refuses any other path before anything is sent, so no
   detail, action, voucher or client-identity path can be requested; it follows
   no redirects and caps a reply at 8 MiB. Tests fail on any other method and
   any path outside the list. And the key's admin can only view. Whether a View

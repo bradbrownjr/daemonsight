@@ -12,8 +12,8 @@ from .. import banhealth, db, distro, findings as rules, home, homeban, hub, out
 from ..collector.sources import crowdsec as crowdsec_source
 from ..collector.sources.caddy import is_local
 from .. import cve as _cve  # noqa: F401 (package)
-from ..cve import exposure as cve_exposure, feeds as cve_feeds, match as cve_match, priority, priority_fetch, store as cve_store, ubuntu as cve_ubuntu
-from . import provenance as prov
+from ..cve import exposure as cve_exposure, feeds as cve_feeds, match as cve_match, priority, priority_fetch, store as cve_store, ubiquiti, ubuntu as cve_ubuntu
+from . import entry, provenance as prov
 from ..config import Config, ExposureConfig
 from ..notify import channels
 
@@ -278,6 +278,8 @@ def finding_item(r: dict) -> dict:
             "label": label, "badge": cls, "since": fmt_ago(r["first_seen"]),
             "src": prov.finding(r["rule"], r["link"]), "accepted": None, "changed_note": None,
             "status": status_info("unexpected")}
+    item["entry"] = entry.layout(item["detail"], item["howto"], item["deadline_days"], r["first_seen"])
+    item["entry"]["title"] = entry.title(item["title"], item["entry"]["due"])
     if acc:
         item["accepted"] = {"note": acc["note"], "by": acc["accepted_by"], "ago": fmt_ago(acc["accepted_at"]),
                             "when": fmt_when(acc["accepted_at"]), "changed": acc["changed"]}
@@ -311,7 +313,7 @@ def findings_list(conn, host: str) -> list[dict]:
 
 def events_list(conn, host: str, limit: int = 8) -> list[dict]:
     return [{"title": r["title"], "detail": r["detail"], "link": r["link"], "ago": fmt_ago(r["ts"]),
-             "severity": r["severity"]} for r in db.recent_events(conn, host, limit)]
+             "severity": r["severity"], "entry": entry.layout(r["detail"])} for r in db.recent_events(conn, host, limit)]
 
 
 def overview(conn, cfg: Config) -> dict:
@@ -1157,7 +1159,10 @@ def _feed_rows(cdb, now: float, refresh_hours: float) -> list[dict]:
             ubuntu[name] = cve_feeds.ubuntu_feed(m.group(1))
     # OPNsense's changelog is listed only while a firewall's pending update needs it (the chore drops it otherwise).
     opn = {cve_feeds.OPNSENSE_NAME: cve_feeds.OPNSENSE_FEED} if cve_feeds.OPNSENSE_NAME in have else {}
-    for name, feed in [*cve_feeds.FEEDS.items(), *alpine.items(), *ubuntu.items(), *opn.items()]:
+    # Ubiquiti's CVE records, only while the hub reads a UniFi controller.
+    ubi = {ubiquiti.NAME: cve_feeds.Feed(ubiquiti.NAME, ubiquiti.TITLE, f"{ubiquiti.NVD_URL}?{ubiquiti.QUERIES[0]}", (ubiquiti.NVD_HOST,), 0, False,
+                                         "NVD and CVE.org data, free to use. " + ubiquiti.NOTICE, ubiquiti.NVD_DOCS)} if ubiquiti.NAME in have else {}
+    for name, feed in [*cve_feeds.FEEDS.items(), *alpine.items(), *ubuntu.items(), *opn.items(), *ubi.items()]:
         r = have.get(name)
         ok_at = r["ok_at"] if r else None
         stale = bool(r) and (now - (ok_at if ok_at is not None else (r["first_try"] or now))) > FEED_STALE_DAYS * 86400

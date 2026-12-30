@@ -389,6 +389,13 @@ textarea.ds-set-input { max-width: 28rem; }
 }
 @media (prefers-reduced-motion: reduce) { .ds-sec-tgl-arrow { transition: none; } }
 
+/* A finding's text (web/entry.py): one short line, then folded lists. Lines stay near 80 characters, which is easier to read. */
+.ds-entry-sum { max-width: 85ch; overflow-wrap: anywhere; }
+.ds-entry-list { max-width: 85ch; margin: .35rem 0 .5rem; padding-left: 1.4rem; overflow-wrap: anywhere; }
+.ds-entry-list > li { margin-bottom: .3rem; }
+.ds-entry-items { padding-left: 1.1rem; color: var(--tblr-secondary-color); }
+.ds-entry-cols { columns: 13rem; }
+
 /* A finding's "What to do" is folded; the label opens it, with a solid arrow after it that turns down when open. */
 .ds-howto-sum { display: inline-flex; align-items: center; gap: .4em; cursor: pointer; list-style: none; margin: 0; }
 .ds-howto-sum::-webkit-details-marker { display: none; }

@@ -38,7 +38,7 @@ SECTIONS: dict[str, dict[str, list[tuple[str, str]]]] = {
         "report": [("steps", "Steps"), ("decide", "Decide"), ("all", "All findings"), ("accepted", "Accepted")],
     },
     "unifi": {
-        "overview": [("findings", "Findings"), ("updates", "Firmware updates"), ("glance", "At a glance"), ("events", "Recent changes")],
+        "overview": [("findings", "Findings"), ("versions", "Versions and CVEs"), ("updates", "Firmware updates"), ("glance", "At a glance"), ("events", "Recent changes")],
         "devices": [("controller", "Controller"), ("devices", "Devices"), ("pending", "Waiting for adoption"),
                     ("gateway", "Gateway firewall")],
         "report": [("steps", "Steps"), ("decide", "Decide"), ("all", "All findings"), ("accepted", "Accepted")],
