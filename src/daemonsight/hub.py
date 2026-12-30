@@ -406,6 +406,7 @@ def revoke_host(conn, host_id: str, purge: bool = False, data_dir=None, cve_path
     if remote_store.get(conn, host_id) is not None:
         return remote_store.remove(conn, data_dir, host_id, purge=purge)
     gone = conn.execute("DELETE FROM hosts WHERE id = ?", (host_id,)).rowcount > 0
+    db.delete_meta(conn, f"journal.{host_id}")       # the name used again starts with its journal off
     if purge:
         for table in PURGE_TABLES:
             conn.execute(f"DELETE FROM {table} WHERE host = ?", (host_id,))  # noqa: S608 (fixed names)
@@ -463,9 +464,9 @@ def host_for_token(conn, token: str):
 
 # --- reading an upload ------------------------------------------------------
 
-def unpack(body: bytes, gzipped: bool, max_unpacked: int) -> Upload:
+def unpack(body: bytes, gzipped: bool, max_unpacked: int, model: type[BaseModel] = Upload):
     """Decompress with a hard size cap (a small gzip can expand to gigabytes),
-    parse, and check every field."""
+    parse, and check every field of `model`."""
     if gzipped:
         d = zlib.decompressobj(16 + zlib.MAX_WBITS)
         try:
@@ -483,7 +484,7 @@ def unpack(body: bytes, gzipped: bool, max_unpacked: int) -> Upload:
     except (ValueError, RecursionError) as exc:
         raise UploadRefused(400, f"not JSON: {type(exc).__name__}") from None
     try:
-        return Upload.model_validate(payload)
+        return model.model_validate(payload)
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(p) for p in first["loc"])

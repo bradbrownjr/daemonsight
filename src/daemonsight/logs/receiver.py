@@ -8,6 +8,7 @@ import math
 import os
 import re
 import socket
+import sqlite3
 import threading
 import time
 from collections import Counter, OrderedDict, deque
@@ -16,7 +17,7 @@ from ipaddress import ip_address, ip_network
 from pathlib import Path
 
 from ..config import Config
-from . import store, syslog
+from . import journal, store, syslog
 
 log = logging.getLogger("daemonsight.logs")
 QUEUE_SIZE = 100_000
@@ -44,6 +45,9 @@ class Writer:
         self.store = store.Store(cfg.logs_dir, cfg.logs.min_free_gb)
         self.keep_days = cfg.logs.keep_days
         self.queue = deque()
+        self.jobs = {}                   # host -> its journal batch, until it is answered
+        self.waiting = deque()
+        self.job_was_last = False
         self.drops = Counter()
         self.condition = threading.Condition()
         self.stop_at = None
@@ -66,6 +70,23 @@ class Writer:
                 self.condition.notify()
             return True
 
+    def submit(self, job):
+        """Store a host's batch. Returns a future with the answer, the same one when that batch is already here, or None while
+        another batch of the host is (so a host can't fill the memory while the disk is slow)."""
+        with self.condition:
+            present = self.jobs.get(job.host)
+            if present is not None:
+                return present.future if present.id == job.id else None
+            self.jobs[job.host] = job
+            self.waiting.append(job)
+            self.condition.notify()
+            return job.future
+
+    def _answer(self, job, text):
+        with self.condition:
+            self.jobs.pop(job.host, None)
+        job.future.set_result(text)
+
     def stop(self, deadline):
         with self.condition:
             self.stop_at = deadline
@@ -73,11 +94,17 @@ class Writer:
 
     def _take(self, until):
         with self.condition:
-            while self.stop_at is None and len(self.queue) < BATCH_SIZE:
+            while self.stop_at is None and len(self.queue) < BATCH_SIZE and not self.waiting:
                 left = until - time.monotonic()
                 if left <= 0:
                     break
                 self.condition.wait(left)
+            # Take turns when both are due, so neither waits for the other's backlog.
+            due = len(self.queue) >= BATCH_SIZE or ((self.queue or self.drops) and time.monotonic() >= until)
+            if self.waiting and not (due and self.job_was_last):
+                self.job_was_last = True
+                return self.waiting.popleft()
+            self.job_was_last = False
             if not self.queue and not self.drops:
                 return None
             lines = [self.queue.popleft() for _ in range(min(BATCH_SIZE, len(self.queue)))]
@@ -107,15 +134,24 @@ class Writer:
                     prune_at = time.monotonic() + 60
                 if self.pending is None:
                     self.pending = self._take(flush_at)
-                    flush_at = time.monotonic() + FLUSH_SECONDS
+                    if not isinstance(self.pending, store.Job):
+                        flush_at = time.monotonic() + FLUSH_SECONDS
                     if self.pending is None:
                         if self.stop_at is not None:
                             break
                         continue
                 try:
-                    self.store.write(self.pending)
+                    new = self.store.write(self.pending)
+                except store.Refused as exc:
+                    self._answer(self.pending, str(exc))
+                    self.pending = None
                 except Exception as exc:
                     self._failed(exc)
+                    if isinstance(self.pending, store.Job) and not isinstance(exc, (sqlite3.Error, OSError)):
+                        # Not the disk, so it is the batch, and trying again would hold up every other sender.
+                        self._answer(self.pending, "invalid")
+                        self.pending = None
+                        continue
                     with self.condition:
                         if self.stop_at is None:
                             self.condition.wait(retry)
@@ -126,6 +162,8 @@ class Writer:
                             self.condition.wait(min(retry, 0.25, left - 0.1))
                     retry = min(30, retry * 2)
                 else:
+                    if isinstance(self.pending, store.Job):
+                        self._answer(self.pending, "stored" if new else "again")
                     self.pending = None
                     self.failing_since = None
                     retry = 0.1
@@ -141,7 +179,7 @@ class Writer:
             lost = self.drops.copy()
             lines = list(self.queue)
             pending = self.pending
-            if pending:
+            if pending and not isinstance(pending, store.Job):      # a host keeps what was not confirmed
                 lost.update(pending.drops)
                 if not pending.prepared:
                     lines.extend(pending.lines)
@@ -208,6 +246,7 @@ class Receiver:
             raise ValueError("[logs] keep_days must be a non-negative integer")
         if not math.isfinite(cfg.logs.min_free_gb) or cfg.logs.min_free_gb < 0:
             raise ValueError("[logs] min_free_gb must be non-negative and finite")
+        journal.rules(cfg)
         self.networks = [ip_network(entry) for entry in cfg.logs.allow]
         self.writer = Writer(cfg)
         self.refused = set()

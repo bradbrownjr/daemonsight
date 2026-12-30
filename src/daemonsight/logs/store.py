@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import Future
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,7 @@ from .syslog import Line
 log = logging.getLogger("daemonsight.logs")
 DAY_FILE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})\.db")
 SEARCH_SECONDS = 3.0
+DAILY_LINES = 2_000_000          # of one host's journal
 
 # SQLite FTS5 sections 4.4.3, 4.5 and 4.6. The writer adds each batch to
 # both tables in one transaction. No positions or word counts on disk.
@@ -46,6 +48,8 @@ CREATE TABLE IF NOT EXISTS dns (
 CREATE TABLE IF NOT EXISTS recent_drop (
     second INTEGER, address TEXT, reason TEXT, count INTEGER, PRIMARY KEY(second, address, reason)
 ) WITHOUT ROWID;
+-- The last batch of each host's journal, so one that is sent again is not stored twice.
+CREATE TABLE IF NOT EXISTS journal (host TEXT PRIMARY KEY, batch TEXT, day TEXT, lines INTEGER) WITHOUT ROWID;
 """
 
 
@@ -112,6 +116,20 @@ class Batch:
         self.prepared = True
 
 
+class Refused(Exception):
+    """A host's batch that is not stored now. The host still has the lines, so nothing is counted as dropped."""
+
+
+class Job(Batch):
+    """One batch of a host's journal. `future` gets "stored", "again" (it was stored before) or why not."""
+
+    def __init__(self, host: str, batch_id: str, lines: list[Line], drops: Counter):
+        super().__init__(lines, drops)
+        self.host = host
+        self.id = batch_id
+        self.future = Future()
+
+
 def _index(conn, batch: Batch) -> None:
     daily = Counter()
     for (second, address, reason), count in batch.drops.items():
@@ -129,6 +147,10 @@ def _index(conn, batch: Batch) -> None:
                          ((*k, v) for k, v in daily.items()))
         conn.executemany("""INSERT INTO recent_drop VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET count=count+excluded.count""",
                          ((*k, v) for k, v in batch.drops.items()))
+        if isinstance(batch, Job):
+            conn.execute("""INSERT INTO journal VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET batch=excluded.batch, day=excluded.day,
+                lines=excluded.lines + CASE WHEN day=excluded.day THEN lines ELSE 0 END""",
+                         (batch.host, batch.id, day(time.time()), len(batch.lines)))
 
 
 class Store:
@@ -229,7 +251,8 @@ class Store:
             if address not in self.refused:
                 batch.drops[second, "other", reason] += batch.drops.pop(key)
 
-    def write(self, batch: Batch) -> None:
+    def write(self, batch: Batch) -> bool:
+        """False when this host's batch was stored before."""
         conn = self._connect()
         if not batch.prepared:
             full = shutil.disk_usage(self.dir).free < self.minimum
@@ -239,6 +262,14 @@ class Store:
             elif self.full and not full:
                 log.info("Free space recovered, storing logs again")
             self.full = full
+            if isinstance(batch, Job):
+                last = conn.execute("SELECT batch, day, lines FROM journal WHERE host=?", (batch.host,)).fetchone()
+                if last and last[0] == batch.id:
+                    return False
+                if full:
+                    raise Refused("disk-full")
+                if last and last[1] == day(time.time()) and last[2] + len(batch.lines) > DAILY_LINES:
+                    raise Refused("daily-limit")
             self._limit_addresses(batch)
             batch.prepare(full)
         # SQLite wal.html section 1. WAL commits to separate files are independent.
@@ -248,6 +279,7 @@ class Store:
             self._append(date, batch.rows[date])
             del batch.rows[date]
         _index(conn, batch)
+        return True
 
     def prune(self, now: float, keep_days: int) -> None:
         conn = self._connect()

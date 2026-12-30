@@ -94,10 +94,37 @@ def _fields(text: str) -> tuple[str, str, str, str]:
     return stamp, host, "", text
 
 
+def clean(text: str) -> str:
+    # A lone surrogate (JSON can carry one) can't be stored as UTF-8.
+    return _CONTROLS.sub("", text.encode("utf-8", "replace").decode().replace("\t", " ")).strip()
+
+
+def cut(msg: str) -> str:
+    return msg.encode()[:MAX_BYTES - len(CUT)].decode("utf-8", "ignore") + CUT
+
+
+def classify(app: str, msg: str) -> tuple[str, tuple[str, str, str] | None]:
+    """The kind of a line, and (client, name, type) of a DNS query."""
+    name = app.lower()
+    for apps, pattern, result in _RULES:
+        if apps is not None and name not in apps:
+            continue
+        if pattern is not None and not (match := pattern.search(msg)):
+            continue
+        if result == "dns":
+            try:
+                client = str(ip_address(match[1]))
+            except ValueError:
+                break
+            return result, (client, match[2].removesuffix(".").lower() or ".", match[3].upper())
+        return result, None
+    return "system", None
+
+
 def parse(raw: bytes, address: str, received: float, size: int | None = None) -> Line | None:
     """size includes bytes discarded while framing a long TCP message."""
     size = len(raw) if size is None else size
-    text = _CONTROLS.sub("", raw[:MAX_BYTES].decode("utf-8", "replace").replace("\t", " ")).strip()
+    text = clean(raw[:MAX_BYTES].decode("utf-8", "replace"))
     if not text:
         return None
     severity = None
@@ -109,23 +136,8 @@ def parse(raw: bytes, address: str, received: float, size: int | None = None) ->
     source = host[:64] if host and host != "-" else address
     app = app[:48] if app != "-" else ""
     if size > MAX_BYTES:
-        msg = msg.encode()[:MAX_BYTES - len(CUT)].decode("utf-8", "ignore") + CUT
+        msg = cut(msg)
     repeat = _REPEAT.search(msg)
-    dns = None
-    name = app.lower()
-    kind = "system"
-    for apps, pattern, result in _RULES:
-        if apps is not None and name not in apps:
-            continue
-        if pattern is not None and not (match := pattern.search(msg)):
-            continue
-        if result == "dns":
-            try:
-                client = str(ip_address(match[1]))
-            except ValueError:
-                break
-            dns = client, match[2].removesuffix(".").lower() or ".", match[3].upper()
-        kind = result
-        break
+    kind, dns = classify(app, msg)
     return Line(address, received, size, _timestamp(stamp, received), source, app, severity, msg, kind, dns,
                 int(repeat[2]) if repeat else 0, None, repeat[1] if repeat else "")

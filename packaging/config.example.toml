@@ -73,6 +73,8 @@
 # upload, over HTTPS. false locks this host against it (the collector answers "refused"); the
 # hub can't change this. To uninstall by hand: sudo daemonsight uninstall --yes
 # allow_remote_uninstall = true
+# Send this host's systemd journal when an admin switches that on at the hub (Hosts, Manage). false: never, whatever the hub asks.
+# journal = true
 
 [exposure]
 # Ports meant to be reachable from the internet. Any other port listening on
@@ -197,6 +199,8 @@
 # min_free_gb = 2          # below this much free space, count drops and stop storing lines
 # Addresses or networks, for example ["192.0.2.10", "198.51.100.0/24"]. Empty accepts nobody.
 # allow = []
+# Lines of a host's journal the host leaves out. Warnings and errors are sent anyway.
+# skip = [{host = "web1", unit = "shop.service", contains = "sqlalchemy.engine"}]
 
 [remote]
 # Only on the hub. Reads systems that have no collector (Unraid) over their API.

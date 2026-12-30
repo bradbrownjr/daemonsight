@@ -23,7 +23,6 @@ Targets for v1:
 
 ## Not in v1
 
-- Shipping a host’s journal to the hub. The hub can already receive syslog. See "Log collection and auditing".
 - Changing the host. v1 is read-only: no bans, restarts or firewall edits.
 - A hub that ships as anything but a container. A collector-and-web install can't also be a hub. (So a standalone host's Vulnerabilities page only says CVE matching runs on a hub.)
 - Kubernetes, nginx, Apache, iptables-legacy. Podman has no support of its own: `[collector] docker_socket` can point at Podman's Docker-compatible socket, which has not been tried (see INSTALL.md).
@@ -976,6 +975,8 @@ top-level `inventory` field (see "CVE matching").
 - **TLS:** `[upload] url` must be `https://`, except to a hub on the same
   machine, and the certificate is checked against the system CA store with
   no setting to turn that off.
+- **Journal:** a batch of a host's journal comes to the same address with a
+  type of its own and a limit of its own. See "Journals from hosts".
 - **One command:** the reply is `{"last_seq": n}`, plus `update_to` (a
   commit) when the hub has asked the host to update. The collector acts on
   nothing else in it. See "Updates from the hub". Other actions (ban, unban,
@@ -3647,6 +3648,48 @@ the current five-second batch in normal operation, or leave its lines ahead
 of its index. A backlog during a storage failure can span longer. SQLite
 WAL with synchronous NORMAL also leaves a power failure window.
 
+### Journals from hosts
+
+A host with a collector can send its systemd journal. It is off for each host
+until an administrator switches it on under Manage, and a host whose config has
+`[collector] journal = false` refuses. While it is on, the reply to an upload
+carries `journal` with that host's skip rules. The host then posts batches to
+the same address with the same token, as
+`application/vnd.daemonsight.journal+json`. They are requests of their own, so
+a backlog of logs can't delay or spoil an upload.
+
+- **Reading:** `journalctl --output=json --all` as a child process with fixed
+  arguments, up to 5,000 lines and 1 MiB a batch. Without `--all`, fields over
+  4096 bytes come as null (journalctl(1), `-o json`). Sent for each line: time,
+  identifier (or command name), unit, priority, transport and up to 8 KiB of
+  the message. The first read starts 24 hours back.
+- **A lost place is noticed.** `--after-cursor` with an entry the journal no
+  longer has starts somewhere near it and exits 0 (tried with systemd 257). So
+  the host asks for `--cursor`, which includes the entry, and checks that the
+  first one back is the one it asked for. If not, it goes on from the time of
+  the last line and reports a gap: an event on the host and a `journal-gap`
+  count.
+- **Confirmed means stored.** The hub answers `stored` only after the day file
+  and the index are written. Until then the host keeps its place and sends the
+  batch again. The host saves where a batch ends before sending it, and the
+  batch's id is a hash of its start and end, so the same batch has the same id
+  after a lost answer or a restart. `index.db` keeps the last id of each host
+  and does not store it twice. A hub that dies between the two files can store
+  one batch twice.
+- **Never counted as lost while the host has it:** a full disk, a slow disk, a
+  stopped receiver, or more than 2 million lines from one host in a UTC day.
+  The Manage page says which. The hub holds at most one batch per host in
+  memory. The writer takes turns between journals and syslog.
+- **Skip rules** (`[logs] skip`: host, unit, a literal text) are applied on the
+  host, so those lines are not sent, only counted. A program that logs a text
+  of several lines makes an entry of each. A line that follows a skipped one
+  from the same unit and process within 0.1 seconds, and does not look like the
+  start of a message, is skipped too. Lines with WARNING, ERROR, CRITICAL or
+  FATAL near the start, or a priority of warning or worse, are always sent.
+- **Whose lines:** the token decides. The source is the host's id and the
+  address is `host:<id>`, whatever a line says. Each line goes in the day file
+  of its own time, because a host can catch up after days away.
+
 ### Checking DNS lookups
 
 With `[logs] enabled = true`, the hub downloads the two lists above over
@@ -3695,8 +3738,7 @@ running on the device.
 
 ### Still planned
 
-Journal uploads from collectors with a cursor and the Logs page come later.
-Other ideas follow.
+The Logs page comes later. Other ideas follow.
 
 ### Finding problems
 

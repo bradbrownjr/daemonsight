@@ -59,6 +59,8 @@ class CollectorConfig:
     # Let the hub uninstall DaemonSight from this host when an admin asks it to (Remove from hub, "Uninstall the
     # collector first"). false locks the host against it: the collector answers "refused". The hub can't change this.
     allow_remote_uninstall: bool = True
+    # Send this host's systemd journal when an admin switches that on at the hub. false: never. The hub can't change this.
+    journal: bool = True
 
 
 @dataclass
@@ -108,6 +110,8 @@ class LogsConfig:
     keep_days: int = 365
     min_free_gb: float = 2
     allow: list[str] = field(default_factory=list)
+    # Lines of a host's journal the host leaves out: {host, unit, contains}. See logs/journal.py.
+    skip: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -335,6 +339,8 @@ def load(path: str | os.PathLike | None = None) -> Config:
         raise FileNotFoundError(candidate)
     if not isinstance(cfg.logs.enabled, bool):
         raise ValueError("[logs] enabled must be true or false")
+    if not isinstance(cfg.collector.journal, bool):
+        raise ValueError("[collector] journal must be true or false")
     if "collector.metrics_retention_hours" in seen:
         seen.add("retention.metrics_hours")   # the old name sets the same thing
     cfg.file_keys = frozenset(seen)

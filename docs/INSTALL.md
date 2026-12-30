@@ -484,6 +484,24 @@ To receive syslog, add `[logs]` with `enabled = true` and the senders in
 restart the hub. Syslog is unencrypted. An empty list accepts nobody.
 The hub keeps 365 UTC days in `/data/logs` by default, outside its backups.
 
+A Linux host with a collector can send its systemd journal too. With `[logs]`
+on, open Hosts, Manage, and choose "Send this host's journal". It uses the
+host's upload connection, so there is no port to open and nothing to add to
+`allow`. To make a host refuse, put `journal = false` under `[collector]` in
+its own config.
+
+To leave out a program's routine lines, add rules to the hub's config. A rule
+needs the host, the unit and a text the line contains. Warnings and errors are
+sent anyway:
+
+```toml
+[logs]
+enabled = true
+skip = [
+  {host = "web1", unit = "shop.service", contains = "sqlalchemy.engine"},
+]
+```
+
 ### Put it behind a reverse proxy
 
 Give the dashboard a name only your LAN can reach. If a host outside your

@@ -497,8 +497,9 @@ async def run_once(cfg: Config, conn, now: float | None = None, client: httpx.As
         stop.set()
     systems = {}
     if result["checked"] and result["hits"]:
+        hosts = {f"host:{r[0]}": r[0] for r in conn.execute("SELECT id FROM hosts WHERE kind IS NULL")}      # journal.py
         remotes = conn.execute("SELECT id,url FROM remotes WHERE enabled=1 AND kind!='github' ORDER BY id").fetchall()
-        systems = await asyncio.to_thread(_systems, remotes)
+        systems = await asyncio.to_thread(_systems, remotes) | hosts
     _report(conn, result, senders, systems, now)
 
 
