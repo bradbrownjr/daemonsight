@@ -140,3 +140,36 @@ def test_fts_appends_and_rolls_back(tmp_path):
             assert len(store.search(tmp_path, word)["rows"]) == 1
         db.current.execute("INSERT INTO words(words,rank) VALUES('integrity-check',1)")
         db.current.commit()
+
+
+@pytest.mark.parametrize("newest,common", [(20_000, 2000), (3, 2), (1, 0)])
+def test_every_way_of_searching_finds_the_same(tmp_path, monkeypatch, newest, common):
+    """The shortcuts only change the cost. Compared with a plain look at every line, over two days and out of order."""
+    monkeypatch.setattr(store, "NEWEST", newest)
+    monkeypatch.setattr(store, "COMMON", common)
+    base, rows = 1_798_600_000.0, []
+    for n in range(60):
+        ts = base + (n * 37 % 60) * 2000
+        rows.append((ts, ts, ("a", "b")[n % 2], ("system", "dns", "web")[n % 3], n % 8, "app", ("words or more", "or else", "Order 7", "api.example.com")[n % 4]))
+    with closing(store.Store(tmp_path, 0)) as s:
+        for d in sorted({store.day(r[0]) for r in rows}):
+            s._append(d, [r for r in rows if store.day(r[0]) == d])
+    assert len(store._days(tmp_path)) == 2
+
+    def words(msg, text):
+        return text.lower() in msg.lower() and any(w.startswith(text.lower().split(".")[-1]) for w in msg.lower().replace(".", " ").split())
+    for text in ("", "or", "ord", "example.com", "zzz"):
+        for sources in ((), ("a",)):
+            for kinds in ((), ("dns", "web")):
+                for level in (None, 3, 6):
+                    for since, until in ((None, None), (base + 20_000, base + 90_000)):
+                        want = sorted((r for r in rows if (not text or words(r[6], text)) and (not sources or r[2] in sources) and (not kinds or r[3] in kinds)
+                                       and (level is None or r[4] <= level) and (since is None or since <= r[0] < until)), reverse=True)
+                        got, before = [], None
+                        while True:
+                            page = store.search(tmp_path, text, since, until, sources, kinds, level, limit=7, before=before)
+                            assert not page["stopped_early"]
+                            got += page["rows"]
+                            if (before := page["cursor"]) is None:
+                                break
+                        assert [(r["ts"], r["msg"]) for r in got] == [(r[0], r[6]) for r in want], (text, sources, kinds, level, since)

@@ -140,6 +140,17 @@
       </div>
     </div>
     {% endif %}
+    {% if logs_on and not existing and kind != 'github' %}
+    <div class="mb-3" id="logs-option">
+      <label class="form-check"><input class="form-check-input" type="checkbox" id="logs-on" name="logs_on" value="1"{% if f.logs_on %} checked{% endif %}><span class="form-check-label">Keep the logs it sends</span></label>
+      <div class="form-hint">The system has to be set to send them to this hub. Its page lists the steps after you save.</div>
+      <div class="ds-subpanel mt-2" data-ds-when="logs-on=on">
+        <label class="form-label" for="logs_from">Logs come from</label>
+        <input type="text" class="form-control font-monospace" id="logs_from" name="logs_from" value="{{ f.logs_from }}" maxlength="60" spellcheck="false" placeholder="192.0.2.10">
+        <div class="form-hint">One IP address. Leave it empty when the address above is an IP address and the logs come from it too.</div>
+      </div>
+    </div>
+    {% endif %}
     {% if existing %}
     <div class="mb-3">
       <label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"{% if f.enabled %} checked{% endif %}><span class="form-check-label">Read this system</span></label>
@@ -257,6 +268,33 @@
     <a class="btn btn-ghost-secondary ms-auto" href="/">Cancel</a>
   </div>
 </form>
+
+{% if logs %}
+<section class="card mb-4" id="logs" aria-labelledby="logs-title">
+  <div class="card-header"><h2 class="card-title" id="logs-title">Logs</h2>{% if logs.rows %}<div class="card-actions"><a href="/logs?from={{ existing.id|urlencode }}#lines">See its lines</a></div>{% endif %}</div>
+  <div class="card-body">
+    {% if logs.rows %}
+    <ul class="list-unstyled mb-0">{% for x in logs.rows %}
+      <li class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><span>Kept from <span class="font-monospace">{{ x.address }}</span>{% if x.config %} by the config file{% endif %}: {{ x.lines }} line{{ 's' if x.lines_v != 1 }}, last {{ x.seen }}.</span>
+        {% if x.stop %}<form method="post" action="/logs/senders" class="m-0"><input type="hidden" name="address" value="{{ x.raw }}"><input type="hidden" name="back" value="/remotes/{{ existing.id }}/edit"><button class="btn btn-sm" type="submit" name="action" value="stop">Stop</button></form>{% endif %}</li>
+    {% endfor %}</ul>
+    {% else %}<p class="mb-0">The logs of {{ existing.id }} are not kept.</p>{% endif %}
+    {% if logs.missing %}<p class="mt-2 mb-0" id="logs-missing"><strong>{{ logs.missing }}</strong></p>{% endif %}
+    {% for x in logs.asking[:5] %}
+    <form method="post" action="/logs/senders" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3"><input type="hidden" name="address" value="{{ x.address }}"><input type="hidden" name="system" value="{{ existing.id }}"><input type="hidden" name="back" value="/remotes/{{ existing.id }}/edit">
+      <span><span class="font-monospace">{{ x.address }}</span>{% if x.name %}, which calls itself {{ x.name }},{% endif %} is sending logs that are not kept.</span><button class="btn btn-sm" type="submit" name="action" value="keep">Keep as {{ existing.id }}</button></form>
+    {% endfor %}
+    <form method="post" action="/logs/senders" class="mt-3"><input type="hidden" name="system" value="{{ existing.id }}"><input type="hidden" name="back" value="/remotes/{{ existing.id }}/edit">
+      <label class="form-label" for="logs-address">{{ 'Another address it sends from' if logs.rows else 'Address it sends from' }}</label>
+      <div class="d-flex flex-wrap gap-2"><input type="text" class="form-control font-monospace ds-addr" id="logs-address" name="address" value="{{ logs.suggested }}" maxlength="60" required spellcheck="false" placeholder="192.0.2.10"><button class="btn{% if not logs.rows %} btn-primary{% endif %}" type="submit" name="action" value="keep">Keep its logs</button></div>
+      <div class="form-hint">One IP address.</div>
+    </form>
+  </div>
+  {% if logs.steps %}
+  <div class="card-body border-top"><details><summary class="fw-bold">How to make it send its logs</summary><ol class="ps-3 mt-3 mb-0">{% for t in logs.steps %}<li class="mb-1">{{ t }}</li>{% endfor %}</ol></details></div>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if existing %}
 <div class="card mb-4">

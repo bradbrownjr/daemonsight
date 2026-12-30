@@ -1,0 +1,20 @@
+{# Senders nobody has decided about yet, on the Hosts and Logs pages. Not an alert box: it waits for an answer. #}
+{% if new_senders %}
+<section class="card mb-4" id="new-senders" aria-labelledby="new-senders-title">
+  <div class="card-header"><h2 class="card-title" id="new-senders-title">New log sender{{ 's' if new_senders|length != 1 }}</h2></div>
+  <div class="list-group list-group-flush">
+    {% for x in new_senders[:20] %}
+    <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div class="ds-min0"><strong class="font-monospace">{{ x.address }}</strong> is sending logs that are not kept.
+        <div class="text-secondary small">{% if x.name %}It calls itself {{ x.name }}. {% endif %}{{ '{:,}'.format(x.count) }} line{{ 's' if x.count != 1 }} since {{ x.since }}, last {{ x.seen }}{% if x.apps %}, from {{ x.apps|join(', ') }}{% endif %}.</div></div>
+      <div class="d-flex flex-wrap gap-2">
+        <form method="post" action="/logs/senders" class="m-0"><input type="hidden" name="address" value="{{ x.address }}"><input type="hidden" name="back" value="{{ path }}"><button class="btn btn-primary" type="submit" name="action" value="keep">Keep its logs</button></form>
+        <a class="btn" href="{{ x.add }}">{{ x.add_text }}</a>
+        <form method="post" action="/logs/senders" class="m-0"><input type="hidden" name="address" value="{{ x.address }}"><input type="hidden" name="back" value="{{ path }}"><button class="btn btn-ghost-secondary" type="submit" name="action" value="ignore">Ignore</button></form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="card-footer text-secondary small">A sender can make up its name. Check that you know the address.</div>
+</section>
+{% endif %}

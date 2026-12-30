@@ -52,6 +52,9 @@ tr.ds-flash > td { animation: ds-flash 2.5s ease-out; }
   .card-table td[data-label]::before { content: attr(data-label); position: absolute; left: 1rem; width: calc(42% - 1.5rem);
     color: var(--tblr-secondary); font-size: .75rem; line-height: 1.5; padding-top: .1rem;
     text-transform: uppercase; letter-spacing: .04em; }
+  /* A right-aligned number, or a cell in the fixed-width font, still gets the same label as the rest. */
+  .card-table td.text-end[data-label] { text-align: left !important; }
+  .card-table td[data-label]::before { font-family: var(--tblr-font-sans-serif); text-align: left; }
   .card-table tr > td[colspan] { padding-left: 1rem; }
   .card-table tbody th { display: block; width: 100%; padding: .4rem 1rem; }
   .table-responsive { overflow-x: visible; }
@@ -464,4 +467,23 @@ textarea.ds-set-input { max-width: 28rem; }
 @media (max-width: 767.98px) {
   .btn-group.ds-kinds { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
   .btn-group.ds-kinds > .btn { margin: 0 !important; min-height: 2.75rem; border-radius: var(--tblr-border-radius) !important; }
+}
+
+/* Logs page: the search form is one row on a wide screen, two columns on a narrow one. */
+.ds-logform { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: end; }
+.ds-logform-q, .ds-logform-go { grid-column: 1 / -1; }
+@media (min-width: 992px) {
+  .ds-logform { grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)) auto; }
+  .ds-logform-q, .ds-logform-go { grid-column: auto; }
+}
+.ds-loglines td { vertical-align: top; }
+.ds-loglines td:last-child { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ds-logline-here { background: var(--tblr-active-bg); }
+.ds-addr { max-width: 22rem; }
+@media (max-width: 767.98px) {
+  /* A log is read line by line: time, system and program on one row, the message under them, no labels. */
+  .ds-loglines tbody tr { padding: .4rem 1rem; }
+  .card-table.ds-loglines td[data-label] { display: inline-block; width: auto; min-height: 0; padding: 0 .6rem 0 0; border: 0; color: var(--tblr-secondary); font-size: .8125rem; }
+  .card-table.ds-loglines td[data-label]::before { content: none; }
+  .card-table.ds-loglines td[data-label]:last-child { display: block; padding: .1rem 0 0; color: inherit; }
 }

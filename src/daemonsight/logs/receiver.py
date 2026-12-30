@@ -249,27 +249,39 @@ class Receiver:
         journal.rules(cfg)
         self.networks = [ip_network(entry) for entry in cfg.logs.allow]
         self.writer = Writer(cfg)
+        self.kept = frozenset()          # addresses an administrator chose; replaced whole, from another thread
         self.refused = set()
+        self.strangers = {}              # refused address -> what it says about itself
         self.previous = OrderedDict()
         self.clients = {}
         self.kernel_count = 0
         self.kernel_error = None
 
-    def allowed(self, address, now):
-        """Whether this address may send; one that may not is counted."""
+    def allowed(self, address, now, raw=None):
+        """Whether this address may send; one that may not is counted, and what it calls itself is remembered to ask about it."""
         peer = ip_address(address)
-        if any(peer in network for network in self.networks):
+        if peer in self.kept or any(peer in network for network in self.networks):
             return True
         if len(self.refused) < 200:
             self.refused.add(address)
         self.writer.drop(now, address if address in self.refused else "other", "not-allowed")
+        if address in self.refused:
+            seen = self.strangers.setdefault(address, dict(address=address, name="", apps=[], first=now, last=now, count=0))
+            seen["last"] = now
+            seen["count"] += 1
+            # Reading a refused message is work a stranger can cause, so only the first few are read.
+            if raw is not None and seen["count"] <= 50 and (line := syslog.parse(raw, address, now)) is not None:
+                if line.source != address:
+                    seen["name"] = line.source
+                if line.app and line.app not in seen["apps"] and len(seen["apps"]) < 5:
+                    seen["apps"].append(line.app)
         return False
 
     def accept(self, raw, address, *, size=None):
         # Two identical lines in a row are two lines: a sender can log the same thing twice in a second, and dropping one would
         # hide it.
         now = time.time()
-        if not self.allowed(address, now):
+        if not self.allowed(address, now, raw):
             return
         line = syslog.parse(raw, address, now, size)
         if line is None:
@@ -391,11 +403,16 @@ class Receiver:
         if lost or self.writer.thread.is_alive():
             log.error("Syslog shutdown timeout, unconfirmed counts by second, address and reason: %s", lost)
 
+    def refusals(self):
+        # Copies: this runs on the web app's threads while the receiver goes on.
+        return [dict(x, apps=list(x["apps"])) for x in list(self.strangers.values()) if ip_address(x["address"]) not in self.kept]
+
     def state(self):
         result = store.state(self.cfg.logs_dir)
         for (_, address, reason), count in self.writer.unwritten.items():
             result["by_address"].append(dict(address=address, reason=reason, count=count))
             result["drops"][reason] = result["drops"].get(reason, 0) + count
+        result["strangers"] = self.refusals()
         result.update(queue=len(self.writer.queue), last_write_error=self.writer.store.error,
                       failing_since=self.writer.failing_since, disk_full=self.writer.store.full, kernel_error=self.kernel_error)
         return result
@@ -409,6 +426,7 @@ class Service:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.receiver = None
+        self.kept = frozenset()
         self.error = None
         self.ready = threading.Event()
         self.thread = threading.Thread(target=self._run, name="syslog-receiver", daemon=True)
@@ -427,6 +445,7 @@ class Service:
         self.done = asyncio.Event()
         try:
             receiver = Receiver(self.cfg)
+            receiver.kept = self.kept
             await receiver.start()
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
@@ -436,6 +455,12 @@ class Service:
         self.ready.set()
         await self.done.wait()
         await receiver.stop()
+
+    def keep(self, addresses):
+        """The addresses to keep from now on, beside `[logs] allow`."""
+        self.kept = frozenset(ip_address(a) for a in addresses)
+        if self.receiver is not None:
+            self.receiver.kept = self.kept
 
     def start(self):
         """Blocks until it listens or has failed."""

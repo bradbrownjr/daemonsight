@@ -842,8 +842,10 @@ TLS sockets with a throwaway certificate.
 4. Alerts (Ntfy, Slack, Discord, email) and digests: done. Then scheduled reports, then history charts with drill-down. See "Alerts, digests and reports (phase 4)" and "History charts and drill-down (planned)".
 5. `.deb` package and docs.
 
-Log collection has started with syslog on the hub. A Windows agent is planned
-after log collection. See "Log collection and auditing", "Windows agent
+Log collection runs on the hub: syslog, journals from hosts, the Logs page and
+a check of DNS lookups. Still planned: CrowdSec's attack history, an alert when
+the firewall blocks an outgoing connection to a listed address, and a check for
+scanning inside the LAN. A Windows agent comes after that. See "Log collection and auditing", "Windows agent
 (planned)" and "Maps (planned)".
 
 Later: actions (ban, unban, restart, and CrowdSec decisions;
@@ -3639,6 +3641,17 @@ substring check. The last word may be the start of a word; the middle of one
 is not found. A cursor breaks ties by day and row id. A three-second
 budget or an unreadable day leaves the result marked incomplete.
 
+The cost depends on how common the text is. A common word matches a large part
+of a day, and collecting all of it only to show the newest 100 took over three
+seconds. So a word in more than 2,000 lines of a day is looked for among that
+day's newest 20,000 lines first. Warnings and errors have a small index of
+their own. A search by source or kind skips the days `index.db` says have none.
+Measured on a hard disk array with 450,000 lines a day: up to about a second
+for one day in most cases, 2.3 seconds for a common word that the chosen system
+never wrote. A year does not fit in one search: a text that is nowhere got back
+about four months in three seconds. The page then says where it stopped and
+offers to go on from there.
+
 **Unverified.** The parser was run over 39,000 real lines from an OPNsense 26.7
 firewall and an Unraid 7 server; every folded line matched the line before it.
 Still to check live: the UDP buffer the container gets, and the sender address
@@ -3647,6 +3660,29 @@ There is no count for UDP lost before the socket. A process crash can lose
 the current five-second batch in normal operation, or leave its lines ahead
 of its index. A backlog during a storage failure can span longer. SQLite
 WAL with synchronous NORMAL also leaves a power failure window.
+
+### Whose syslog is kept
+
+An address is accepted if `[logs] allow` has it or an administrator chose to
+keep its logs. That choice is in the hub's database (meta `logs.senders`), can
+name the system the lines belong to, and applies at once. The Logs page, a
+system's own page and the "Add a system" form all write it.
+
+For an address nobody has decided about, the hub remembers the address, the
+name in its first message, up to five program names, the times and a count, in
+memory and for 200 addresses at most. No line is stored. The Hosts and Logs
+pages ask once: keep, add, or ignore. Nothing is added by itself, because a UDP
+sender can make up both its address and its name. Program names only decide
+which form "Add" opens.
+
+| Rule | Severity | When |
+|---|---|---|
+| `logs.new_sender` | Medium | An undecided address has been sending for a while. More than five become one finding |
+| `logs.silent` | Medium | A kept address or a journal that is switched on sent nothing for a day |
+| `logs.stopped` | High | The receiver is not running, the disk is nearly full, or writing keeps failing |
+
+The Logs page shows a line under the system's name when all lines with that
+sender name come from one system, otherwise under the name in the line.
 
 ### Journals from hosts
 

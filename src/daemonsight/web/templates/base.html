@@ -100,6 +100,7 @@
       {% if hitems %}{% set _ = hitems.append({'sep': true}) %}{% endif %}
       {% for anchor, text in page_sections.get('hosts', []) %}{% set _ = hitems.append({'href': '/#' ~ anchor, 'text': text}) %}{% endfor %}
       {{ nav_tab('hosts', '', '/', 'Hosts', hitems, page == 'hosts', false) }}
+      {% if logs_on %}{{ nav_tab('logs', '', '/logs', 'Logs', [], page == 'logs') }}{% endif %}
       {# A + on wide screens; the phone menu has room for the words. #}
       <li class="nav-item"><a class="nav-link ds-nav-add{{ ' active' if page == 'remotes' }}" {% if page == 'remotes' %}aria-current="page"{% endif %} href="/remotes/new" title="Add a system" aria-label="Add a system"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span class="ds-nav-add-text">Add a system</span></a></li>
       {% if base %}<li class="ds-nav-sep" aria-hidden="true"></li>{% endif %}

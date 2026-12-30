@@ -18,5 +18,7 @@
   <PostArgs/>
   <CPUset/>
   <Config Name="Web UI port" Target="8466" Default="8466" Mode="tcp" Description="The dashboard and the upload address. Keep it on your LAN, behind a reverse proxy." Type="Port" Display="always" Required="true" Mask="false">8466</Config>
+  <Config Name="Syslog (UDP)" Target="5514" Default="514" Mode="udp" Description="Optional. Where your systems send their logs. Needs [logs] in the config. Trusted LAN only: syslog is not encrypted." Type="Port" Display="advanced" Required="false" Mask="false">514</Config>
+  <Config Name="Syslog (TCP)" Target="5514" Default="514" Mode="tcp" Description="Optional. The same over TCP." Type="Port" Display="advanced" Required="false" Mask="false">514</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/daemonsight" Mode="rw" Description="Config, password, session secret and database. Must be writable by uid 10001." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/daemonsight</Config>
 </Container>
