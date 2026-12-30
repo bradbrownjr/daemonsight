@@ -194,6 +194,18 @@ def test_each_line_is_read_once_and_a_restart_goes_on(cfg, conn, monkeypatch):
     assert len(seen) == 6
 
 
+def test_lines_stored_before_the_rule_was_known_are_found(cfg, conn):
+    write(cfg, fw(v4(), 900))
+    rules = traffic.labels(conn)
+    traffic.scan(cfg, {}, NOW)                                                   # the hub starts before it has read the firewall
+    assert not traffic.state(cfg, NOW)["blocked"]
+    for _ in range(2):
+        traffic.scan(cfg, rules, NOW)
+        assert [b["tries"] for b in traffic.state(cfg, NOW)["blocked"]] == [1]
+    traffic.scan(cfg, rules | {"another": {"label": "another"}}, NOW)            # read again, not counted again
+    assert [b["tries"] for b in traffic.state(cfg, NOW)["blocked"]] == [1]
+
+
 def test_a_failed_read_keeps_the_findings(cfg, conn, monkeypatch):
     write(cfg, fw(v4()))
     assert once(cfg, conn)

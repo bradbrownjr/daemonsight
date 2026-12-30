@@ -3703,6 +3703,8 @@ hidden tab. Older lines and searches that ran out of time do not refresh.
 Once a minute `logs/traffic.py` reads the lines added since its last pass, from
 today's and yesterday's day files. `<data_dir>/watch.db` holds totals, not lines.
 It is not in the hub's backups, like the logs.
+When a block rule is new to the hub, both days are read again, because its first
+lines can arrive before the hub has read the rule.
 
 - **Listed addresses.** A blocked connection to CrowdSec's list. The rule is known
   by what it does: it blocks, and its destination is an alias whose name starts

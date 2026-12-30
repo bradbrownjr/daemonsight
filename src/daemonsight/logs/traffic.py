@@ -34,6 +34,7 @@ FAILS, FAILS_IN, SYSTEMS = 10, 600, 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cursor(day TEXT PRIMARY KEY, id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS rule(label TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS checked(one INTEGER PRIMARY KEY CHECK(one=1), at REAL, error TEXT);
 CREATE TABLE IF NOT EXISTS blocked(source TEXT, client TEXT, dest TEXT, port TEXT, proto TEXT, bucket INTEGER,
     last REAL NOT NULL, PRIMARY KEY(source,client,dest,port,proto,bucket)) WITHOUT ROWID;
@@ -137,6 +138,10 @@ def scan(cfg: Config, rules: dict, now: float, stop=lambda: False) -> None:
     """Read the lines added since the last pass."""
     with closing(_ready(_path(cfg))) as conn:
         error = None
+        if new := set(rules) - {r["label"] for r in conn.execute("SELECT label FROM rule")}:
+            with conn:                  # its lines may be stored already: the rules are read every few minutes. Nothing counts twice
+                conn.executemany("INSERT INTO rule VALUES (?)", [(x,) for x in sorted(new)])
+                conn.execute("DELETE FROM cursor")
         for day in (store.day(now - DAY), store.day(now)):
             path = cfg.logs_dir / f"{day}.db"
             if not path.is_file():
