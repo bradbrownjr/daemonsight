@@ -59,7 +59,13 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
     @asynccontextmanager
     async def lifespan(_app):
         tasks = []
+        receiver = None
         if hub_conn is not None:
+            if cfg.logs.enabled:
+                from ..logs.receiver import Service
+                receiver = Service(cfg)
+                await asyncio.to_thread(receiver.start)
+                _app.state.logs = receiver
             # Every chore runs for the life of the hub and reads its settings again on each pass (a change on
             # the Settings page applies at the next one, with no restart). A chore that is switched off does
             # nothing, and closes the findings it left behind.
@@ -73,9 +79,13 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
             tasks.append(asyncio.create_task(home.loop(cfg, hub_conn, home_client)))
             tasks.append(asyncio.create_task(remote_poll.loop(cfg, hub_conn, net)))
             tasks.append(asyncio.create_task(notify_engine.loop(cfg, hub_conn, net)))
-        yield
-        for t in tasks:
-            t.cancel()
+        try:
+            yield
+        finally:
+            for t in tasks:
+                t.cancel()
+            if receiver is not None:
+                await asyncio.to_thread(receiver.stop)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(

@@ -23,7 +23,7 @@ Targets for v1:
 
 ## Not in v1
 
-- Log storage or shipping. DaemonSight reads logs to answer specific questions; it is not a SIEM. Log collection is planned after phase 3; see "Log collection and auditing (planned)".
+- Shipping a host’s journal to the hub. The hub can already receive syslog. See "Log collection and auditing".
 - Changing the host. v1 is read-only: no bans, restarts or firewall edits.
 - A hub that ships as anything but a container. A collector-and-web install can't also be a hub. (So a standalone host's Vulnerabilities page only says CVE matching runs on a hub.)
 - Kubernetes, nginx, Apache, iptables-legacy. Podman has no support of its own: `[collector] docker_socket` can point at Podman's Docker-compatible socket, which has not been tried (see INSTALL.md).
@@ -838,10 +838,9 @@ TLS sockets with a throwaway certificate.
 4. Alerts (Ntfy, Slack, Discord, email) and digests: done. Then scheduled reports, then history charts with drill-down. See "Alerts, digests and reports (phase 4)" and "History charts and drill-down (planned)".
 5. `.deb` package and docs.
 
-Planned after phase 3, in this order: log collection and auditing, then a
-Windows agent. Traffic maps can come any time after phase 3. See "Log
-collection and auditing (planned)", "Windows agent (planned)" and "Maps
-(planned)".
+Log collection has started with syslog on the hub. A Windows agent is planned
+after log collection. See "Log collection and auditing", "Windows agent
+(planned)" and "Maps (planned)".
 
 Later: actions (ban, unban, restart, and CrowdSec decisions;
 read-only CrowdSec ban findings have shipped), Podman, and an optional check from outside the host to confirm what's
@@ -3570,29 +3569,83 @@ monitoring on the host; these rules say which process is responsible:
 - A new systemd unit, timer or cron entry
 - Outbound traffic or packet rate far above the host's own recent baseline
 
-## Log collection and auditing (planned)
+## Log collection and auditing
 
-Planned after phase 3. Nothing here is built.
+### Syslog on the hub
 
-Goal: replace the LogWard stack on the Unraid server (Fluent Bit receiving
-syslog on 514/udp and 514/tcp, TimescaleDB, its own web UI) with log
-collection in DaemonSight, so one tool shows a host's state and its logs.
+The hub can receive RFC 5424 and RFC 3164 over UDP and TCP on the same port
+(5514 by default). TCP accepts both RFC 6587 framings. The hub takes up to 32
+connections and closes one after 60 seconds idle. The receiver is off by
+default. Only the hub reads `[logs]` at startup. An empty `allow` list accepts
+nobody. The peer address decides access. A hostname in the message is a label
+a sender can make up. Keep plain syslog on a trusted network.
 
-### Inputs
+The parser keeps up to 8192 bytes of each message, marks a cut, removes control
+characters and replaces bad UTF-8. It uses the sender's time only with a year,
+an offset and a difference of at most a day from the hub. It groups lines as
+traffic, DNS, sign-ins, web, kernel or system. The hub counts routine
+`configd.py` messages and audit entries allowing an action as `housekeeping`.
+It keeps failures and sign-ins. It keeps Unbound queries both as lines and as
+counts by day, source, client, name and type.
 
-- **Hosts with a collector** send their systemd journal through the existing
-  upload, with a cursor like the one for events, so nothing is lost while the
-  hub is down.
-- **Devices that can't run a collector** (a firewall, Wi-Fi access points,
-  switches) send syslog straight to the hub: RFC 3164 and RFC 5424 over UDP
-  and TCP, and TLS (6514) where the device supports it.
+A syslog-ng repeat adds its count to the previous line's hour and, for a DNS
+query, its query count. The hub remembers the last line by peer address and
+app for up to 4096 pairs. After a restart or eviction a repeat without a match
+counts as `repeat-unknown`, and so does one whose quoted start differs from
+that line, which means the line it stands for was lost. Two identical lines
+are kept as two. Blank messages count as `empty`.
 
-### Storage
+The receiver runs on a thread and event loop of its own, because a slow page
+would otherwise hold up reading and the kernel's buffer would overflow. If it
+can't start (the port is taken, a wrong address in `allow`), the hub runs
+without it, and the log and the receiver's state say why. A connection from an
+address that is not allowed is closed at once.
 
-On the hub, in a separate database file from `state.db`, so log volume can't
-crowd out the rest. It gets its own `[retention]` setting and full-text
-search. SQLite FTS5 is the first candidate; it needs measuring at real
-volume.
+### Storage and loss counts
+
+Each UTC day of **receipt** has its own SQLite file in `[logs] dir` (by default
+`<data_dir>/logs`). Once an hour the writer removes expired days and their
+index rows. The default keeps today and 364 earlier days. Zero keeps all days.
+An unreadable day is set aside as `.damaged` for inspection. Hub backups
+exclude the day files and `index.db`. At 1.5 million lines a day, allow roughly
+105 GB a year for the day files at the measured 199 bytes a line, plus room
+for the index and free space.
+
+One thread writes up to 5000 lines or five seconds at a time, with one
+transaction per day file and one for the index. A failed write is retried
+with a growing wait. A day already written stays written if only the index
+failed. The 100,000-line queue counts overflow as `queue-full`. Below
+`min_free_gb` (default 2 GiB), the writer counts `disk-full` and stops adding
+lines until space returns. On shutdown it has ten seconds to flush. Counts it
+can't save go to the hub log.
+
+`index.db` keeps source addresses, first and last receipt, stored line and byte
+counts, hourly totals, DNS totals and drops by day, address and reason. A
+rolling count by second gives the last 24 hours across midnight. Refused
+senders count as `not-allowed`, with one bucket after 200 addresses. Linux
+reports UDP socket drops in `/proc/net/udp` without a sender, so `kernel`
+has address `unknown`. The receiver reports a missing counter, queue depth,
+file sizes, oldest day, damaged files and the last write error.
+
+Search reads day files newest first and merges overlapping sender times.
+It checks a phrase as quoted words in SQLite FTS5 followed by a literal
+substring check. The last word may be the start of a word; the middle of one
+is not found. A cursor breaks ties by day and row id. A three-second
+budget or an unreadable day leaves the result marked incomplete.
+
+**Unverified.** The parser was run over 39,000 real lines from an OPNsense 26.7
+firewall and an Unraid 7 server; every folded line matched the line before it.
+Still to check live: the UDP buffer the container gets, and the sender address
+seen through the container's port mapping.
+There is no count for UDP lost before the socket. A process crash can lose
+the current five-second batch in normal operation, or leave its lines ahead
+of its index. A backlog during a storage failure can span longer. SQLite
+WAL with synchronous NORMAL also leaves a power failure window.
+
+### Still planned
+
+The known-bad-domain check and alerts, journal uploads from collectors with
+a cursor, and the Logs page come later. Other ideas follow.
 
 ### Finding problems
 
@@ -3623,8 +3676,7 @@ to the lines behind them.
 
 ### Open questions
 
-- Volume, and how long SQLite holds up.
-- What to keep and what to drop.
+- How the index grows over a full year of real queries.
 - The move from LogWard. Both can't listen on 514 at once, so point devices
   at the hub one at a time.
 - Whether the journal upload should be opt-in per host.

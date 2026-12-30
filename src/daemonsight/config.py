@@ -100,6 +100,17 @@ class HubConfig:
 
 
 @dataclass
+class LogsConfig:
+    enabled: bool = False
+    listen: str = "0.0.0.0"
+    port: int = 5514
+    dir: str = ""
+    keep_days: int = 365
+    min_free_gb: float = 2
+    allow: list[str] = field(default_factory=list)
+
+
+@dataclass
 class CveConfig:
     """On the hub: download public vulnerability data and match each host's
     installed packages against it. Needs outbound HTTPS to the Debian
@@ -214,6 +225,7 @@ class Config:
     exposure: ExposureConfig = field(default_factory=ExposureConfig)
     upload: UploadConfig = field(default_factory=UploadConfig)
     hub: HubConfig = field(default_factory=HubConfig)
+    logs: LogsConfig = field(default_factory=LogsConfig)
     cve: CveConfig = field(default_factory=CveConfig)
     outside: OutsideConfig = field(default_factory=OutsideConfig)
     home: HomeConfig = field(default_factory=HomeConfig)
@@ -246,6 +258,10 @@ class Config:
     @property
     def db_path(self) -> Path:
         return Path(self.data_dir) / "state.db"
+
+    @property
+    def logs_dir(self) -> Path:
+        return Path(self.logs.dir) if self.logs.dir else Path(self.data_dir) / "logs"
 
     @property
     def cve_db_path(self) -> Path:
@@ -317,6 +333,8 @@ def load(path: str | os.PathLike | None = None) -> Config:
             _apply(cfg, _migrate(tomllib.load(fh)), "", seen)
     elif path:
         raise FileNotFoundError(candidate)
+    if not isinstance(cfg.logs.enabled, bool):
+        raise ValueError("[logs] enabled must be true or false")
     if "collector.metrics_retention_hours" in seen:
         seen.add("retention.metrics_hours")   # the old name sets the same thing
     cfg.file_keys = frozenset(seen)

@@ -478,6 +478,12 @@ secure_cookies = true
 Map port 8466 on a LAN address only. The page and the upload route share
 that port.
 
+To receive syslog, add `[logs]` with `enabled = true` and the senders in
+`allow` (for example `allow = ["192.0.2.10", "198.51.100.0/24"]`) to
+`/data/config.toml`. Publish `5514/udp` and `5514/tcp` on the trusted LAN and
+restart the hub. Syslog is unencrypted. An empty list accepts nobody.
+The hub keeps 365 UTC days in `/data/logs` by default, outside its backups.
+
 ### Put it behind a reverse proxy
 
 Give the dashboard a name only your LAN can reach. If a host outside your

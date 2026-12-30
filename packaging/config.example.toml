@@ -186,6 +186,18 @@
 # max_upload_mb = 8       # largest upload as sent
 # max_unpacked_mb = 48    # and once unpacked
 
+[logs]
+# Hub only. Restart after editing. Publish both UDP and TCP on the container.
+# Plain syslog. Restrict the port to your trusted network.
+# enabled = false
+# listen = "0.0.0.0"
+# port = 5514
+# dir = ""                 # blank uses <data_dir>/logs, outside the hub's backups
+# keep_days = 365          # UTC days including today, 0 keeps all
+# min_free_gb = 2          # below this much free space, count drops and stop storing lines
+# Addresses or networks, for example ["192.0.2.10", "198.51.100.0/24"]. Empty accepts nobody.
+# allow = []
+
 [remote]
 # Only on the hub. Reads systems that have no collector (Unraid) over their API.
 # Add them in the web UI (Hosts, "Add a system"); this only switches reading on or off,
