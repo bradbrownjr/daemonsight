@@ -290,6 +290,11 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   Each system's page says whether its logs are kept and how to make it send
   them. A device that starts sending is asked about once. Off until you switch
   it on.
+- **Logs in words.** Firewall, DNS, web, SSH and system lines are shown as plain
+  sentences that refresh by themselves, with the raw line one click away.
+- **Suspicious devices.** A finding when a device at home tries to reach an address
+  on CrowdSec's list, or keeps failing to sign in to your systems.
+- **CrowdSec's bans, kept.** By type and by address, for as long as the logs.
 - **Lookups of known-bad names.** The firewall's DNS log is compared with
   public lists of malware domains and mining pools, on the hub.
 - **Section menus.** Each page with sections has a section menu in its tab. The

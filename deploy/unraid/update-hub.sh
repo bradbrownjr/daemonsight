@@ -19,6 +19,9 @@
 #      same way from its own template.
 #   7. Runs `daemonsight hub update --all` in the hub, which asks every host
 #      that is behind to install the hub's version.
+#   8. Removes old DaemonSight images: only images labelled as DaemonSight's,
+#      without a tag, that no container uses. It keeps the version that ran
+#      before this update. A failure here is reported and does not count.
 #
 # It never deletes data: the hub's /data folder is a host folder that
 # `docker rm` leaves alone, and the script touches nothing else.
@@ -46,6 +49,7 @@
 set -uo pipefail
 
 IMAGE="ghcr.io/bradbrownjr/daemonsight:edge"
+SOURCE="https://github.com/bradbrownjr/daemonsight"
 HUB="daemonsight"
 READER="daemonsight-docker-reader"
 LOCK="/tmp/daemonsight-update.lock"
@@ -124,6 +128,8 @@ if docker container inspect "$READER" >/dev/null 2>&1; then
   make_cmd "$READER" "$WORK/reader.sh" || die 5 "cannot build the reader's command; nothing was changed"
 fi
 
+BEFORE="$(docker inspect -f '{{ .Image }}' "$HUB" 2>/dev/null)"
+
 # 4. Recreate the hub.
 say "Recreating $HUB"
 recreate "$HUB" "$WORK/hub.sh" || die 6 "could not recreate $HUB; check 'docker ps -a' and the Docker tab. Data in /data is untouched"
@@ -152,5 +158,18 @@ fi
 # 7. Ask the hosts.
 say "Asking the hosts to update"
 docker exec "$HUB" daemonsight hub update --all || die 9 "'hub update --all' failed; the hub is updated, the hosts are not"
+
+# 8. Old images. `docker rmi` without force refuses an image a container uses.
+say "Removing old DaemonSight images"
+removed=0
+while read -r id; do
+  [[ -n $id && $id != "$BEFORE" ]] || continue
+  if docker rmi "$id" >/dev/null 2>"$WORK/rmi.err"; then
+    removed=$((removed + 1))
+  else
+    echo "kept ${id:7:12}: $(head -c 200 "$WORK/rmi.err")"
+  fi
+done < <(docker images --no-trunc -q --filter dangling=true --filter "label=org.opencontainers.image.source=$SOURCE" | sort -u)
+echo "removed $removed"
 
 say "Done. Each host shows 'Updated to ...' under Recent changes when it has installed the update."

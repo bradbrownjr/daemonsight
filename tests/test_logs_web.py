@@ -68,7 +68,7 @@ def stranger(c, address=STRANGER, name="nas2", app="smbd", n=3):
 
 
 def rows(html):
-    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r)).strip() for r in re.findall(r"<tr[^>]*>(.*?)</tr>", html.split('id="senders"')[0], re.S)[1:]]
+    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r)).strip() for r in re.findall(r"<tr[^>]*>(.*?)</tr>", html.split('id="log-box"')[-1].split("</table>")[0], re.S)[1:]]
 
 
 # --- the page -----------------------------------------------------------------------------------------------------------------
@@ -231,13 +231,13 @@ def test_the_config_file_and_the_address_in_a_url(c, cfg, conn):
     write(cfg, line("hello"))
     got = log_views.sender_rows(cfg, conn, store.state(cfg.logs_dir), NOW)
     assert [(r["who"], r["on"], r["config"], r["stop"], r["manage"]) for r in got] == [("firewall", True, True, False, "/remotes/firewall/edit#logs")]
-    assert log_views.labels(conn, store.state(cfg.logs_dir)["sources"]) == {"router": "firewall"}
+    assert senders.names(conn, store.state(cfg.logs_dir)["sources"]) == {"router": "firewall"}
 
 
 def test_one_name_from_two_systems_is_not_given_to_either(cfg, conn):
     senders.keep(conn, NAS, "tower", NOW)
     write(cfg, line("a"), line("b", address=NAS))
-    assert log_views.labels(conn, store.state(cfg.logs_dir)["sources"]) == {"router": "router"}
+    assert senders.names(conn, store.state(cfg.logs_dir)["sources"]) == {"router": "router"}
 
 
 # --- findings -----------------------------------------------------------------------------------------------------------------
@@ -306,3 +306,57 @@ def test_a_kept_address_works_over_the_network(c, conn):
                 break
             time.sleep(0.05)
         assert [x.msg for x in r.writer.queue] == ["two"]
+
+
+# --- in words, and refreshed ---------------------------------------------------------------------------------------------------
+
+def test_lines_are_in_words_with_the_raw_line_behind_a_button(c, cfg, conn):
+    db.put_snapshot(conn, "firewall", "opnsense_rules", NOW, True, None, {"rules": [], "names": {"r1": "Default <deny>"}})
+    db.put_snapshot(conn, "firewall", "opnsense_interfaces", NOW, True, None, {"interfaces": [{"device": "re0", "name": "WAN"}]})
+    raw = "91,,,r1,re0,match,block,in,4,0x0,,52,4100,0,DF,6,tcp,60,203.0.113.9,192.0.2.1,40000,22,0,S"
+    write(cfg, line(raw, app="filterlog"), line("just text"))
+    page = c.get("/logs").text
+    assert "Blocked: 203.0.113.9 to 192.0.2.1 port 22 (TCP), arriving on WAN. Rule: Default &lt;deny&gt;" in page
+    assert f"<summary>Raw</summary><code>{raw}</code>" in page and page.count("<summary>Raw") == 1 and "Show raw lines" in page
+    page = c.get("/logs?raw=1").text
+    assert "Blocked:" not in page and raw in page and "Show in words" in page and 'name="raw" value="1"' in page
+    assert "Blocked:" not in c.get("/logs?q=igb0+nothing").text
+    page = c.get("/logs?q=0x0").text                                    # found in the line, not in the sentence
+    assert raw in page and "Blocked:" not in page
+
+
+def test_a_line_that_breaks_the_translator_is_shown_as_it_is(c, cfg, monkeypatch):
+    monkeypatch.setattr("daemonsight.logs.explain.explain", lambda *_a: 1 / 0)
+    write(cfg, line("hello there"))
+    assert "hello there" in c.get("/logs").text
+
+
+def test_only_the_newest_lines_refresh(c, cfg, monkeypatch):
+    write(cfg, *[line(f"row {n}", ts=NOW - n) for n in range(150)])
+    page = c.get("/logs?q=row&from=firewall&period=7d").text
+    url = re.search(r'hx-get="(/logs/lines\?[^"]*)" hx-trigger="every 5s"', page)[1].replace("&amp;", "&")
+    assert "q=row" in url and "from=firewall" in url and "period=7d" in url and "#" not in url
+    part = c.get(url).text
+    assert len(rows(part)) == 100 and "<html" not in part and part.count('id="log-live"') == 1 and "/logs/lines?" in part and 'href="/logs?' in part
+    older = re.search(r'href="(/logs\?[^"]*before=[^"]*)"', page)[1].replace("&amp;", "&")
+    for q in (older, f"/logs?at={NOW}"):
+        assert "hx-trigger" not in c.get(q).text.split('id="lines"')[1].split("</section>")[0] and 'id="log-pause"' not in c.get(q).text
+    real = store.search
+    monkeypatch.setattr(store, "search", lambda *a, **k: time.sleep(0.6) or real(*a, **k))
+    assert 'hx-trigger="every 30s"' in c.get("/logs").text              # a search that costs a lot is repeated less often
+
+
+def test_the_refresh_needs_a_sign_in(cfg, conn):
+    with TestClient(create_app(cfg), follow_redirects=False) as client:
+        assert client.get("/logs/lines").status_code == 303
+
+
+def test_sources_come_first_with_their_type_and_address(c, cfg, conn):
+    conn.execute("UPDATE hosts SET address='192.0.2.77' WHERE id='web1'")
+    journal.switch(conn, "web1", True)
+    senders.keep(conn, FW, "firewall", NOW)
+    write(cfg, line("x"))
+    page = c.get("/logs").text
+    assert page.index('id="sources"') < page.index('id="lines"') and "Who sends" not in page
+    cells = [re.sub(r"<[^>]+>|\s+", " ", x).split() for x in re.findall(r"<tr[^>]*>(.*?)</tr>", page.split('id="sources"')[1].split("</table>")[0], re.S)[1:]]
+    assert ["firewall", "Calls", "itself", "router", "Syslog", FW] == cells[0][:6] and ["web1", "Journal", "192.0.2.77"] == cells[1][:3]

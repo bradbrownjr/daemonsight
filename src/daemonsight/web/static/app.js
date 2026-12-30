@@ -207,6 +207,44 @@
     if (hideEmptySwitch) hideEmptySwitch.checked = on;
   }
 
+  // The server writes UTC. Show a log line's time as the reader's clock does, with the UTC time in the tooltip.
+  function localTimes() {
+    each(document.querySelectorAll("time[data-ds-local]"), function (t) {
+      var d = new Date(t.getAttribute("datetime"));
+      t.removeAttribute("data-ds-local");
+      if (isNaN(d)) return;
+      function two(n) { return (n < 10 ? "0" : "") + n; }
+      t.title = t.textContent;
+      t.textContent = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+    });
+  }
+
+  // The Logs page refreshes its lines. It waits while somebody pauses it, scrolls down, has a raw line open or selects text.
+  var logPaused = false;
+  function logReading() {
+    var box = document.getElementById("log-box"), sel = window.getSelection && window.getSelection();
+    return !!box && (box.scrollTop > 0 || !!box.querySelector("details[open]") || !!(sel && !sel.isCollapsed && box.contains(sel.anchorNode)));
+  }
+  function logHeld() { return logPaused || document.hidden || logReading(); }
+  function logState() {
+    var state = document.getElementById("log-state"), button = document.getElementById("log-pause");
+    if (!state || !button) return;
+    state.hidden = button.hidden = false;
+    var text = logPaused ? "Paused" : !document.querySelector("#log-live[hx-get]") ? "Not refreshing" : logReading() ? "Waiting while you read" : "Live";
+    if (state.textContent !== text) state.textContent = text;
+    button.textContent = logPaused ? "Resume" : "Pause";
+    button.setAttribute("aria-pressed", String(logPaused));
+  }
+  function initLog() {
+    localTimes();
+    var button = document.getElementById("log-pause");
+    if (!button) return;
+    button.addEventListener("click", function () { logPaused = !logPaused; logState(); });
+    ["scroll", "toggle"].forEach(function (name) { document.addEventListener(name, logState, true); });
+    document.addEventListener("selectionchange", logState);
+    logState();
+  }
+
   function applyAll() {
     each(document.querySelectorAll("table[data-table]"), function (table) {
       addSortButtons(table);
@@ -453,17 +491,10 @@
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       var elt = e.detail && e.detail.elt;
       if (elt && /every/.test(elt.getAttribute("hx-trigger") || "") &&
-          (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]"))) e.preventDefault();
+          (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]") || (elt.id === "log-live" && logHeld()))) e.preventDefault();
     });
-    document.body.addEventListener("htmx:afterSettle", function () { applyAll(); });
-    // The server writes UTC. Show a log line's time as the reader's clock does, with the UTC time in the tooltip.
-    document.querySelectorAll("time[data-ds-local]").forEach(function (t) {
-      var d = new Date(t.getAttribute("datetime"));
-      if (isNaN(d)) return;
-      function two(n) { return (n < 10 ? "0" : "") + n; }
-      t.title = t.textContent;
-      t.textContent = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
-    });
+    document.body.addEventListener("htmx:afterSettle", function () { applyAll(); localTimes(); logState(); });
+    initLog();
     initMenu();
     initAccount();
     initSectionMenus();

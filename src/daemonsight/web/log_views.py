@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 from .. import db, hub
 from ..config import Config
-from ..logs import journal, senders, store, threats
+from ..logs import explain, journal, senders, store, threats, traffic
 
 log = logging.getLogger("daemonsight.logs")
 PAGE = 100
@@ -108,13 +108,14 @@ def keep(request, cfg: Config, conn, address: str, system: str | None) -> None:
     log.info("Logs from %s kept%s", address, f" as {system}" if system else "")
 
 
-def labels(conn, sources: list[dict]) -> dict[str, str]:
-    """Name in the lines -> the system's name here, or the same name when it isn't one."""
-    belongs = senders.owners(conn)
-    out: dict[str, set] = {}
-    for r in sources:
-        out.setdefault(r["name"], set()).add(belongs.get(r["address"], r["name"]))
-    return {name: next(iter(who)) if len(who) == 1 else name for name, who in out.items()}
+def _context(conn) -> dict[str, dict]:
+    """System -> what its firewall log calls things: rules by label, interfaces by device."""
+    out = {}
+    for r in conn.execute("SELECT id FROM remotes WHERE kind='opnsense'"):
+        rules, ifs = db.get_snapshot(conn, r["id"], "opnsense_rules"), db.get_snapshot(conn, r["id"], "opnsense_interfaces")
+        out[r["id"]] = {"rules": (rules.data or {}).get("names") or {} if rules else {},
+                        "interfaces": {i["device"]: i["name"] for i in ((ifs.data or {}).get("interfaces") or [])} if ifs else {}}
+    return out
 
 
 def sender_rows(cfg: Config, conn, st: dict, now: float) -> list[dict]:
@@ -129,7 +130,9 @@ def sender_rows(cfg: Config, conn, st: dict, now: float) -> list[dict]:
         x["last"] = max(x["last"], r["last_seen"])
     for a in kept:
         rows.setdefault(a, {"names": [], "lines": 0, "last": 0.0})
-    for r in conn.execute("SELECT id FROM hosts WHERE kind IS NULL"):
+    agents = {}
+    for r in conn.execute("SELECT id, address FROM hosts WHERE kind IS NULL"):
+        agents[r["id"]] = r["address"]
         if journal.setting(conn, r["id"]).get("on"):
             rows.setdefault(f"host:{r['id']}", {"names": [], "lines": 0, "last": 0.0})
     out = []
@@ -138,7 +141,7 @@ def sender_rows(cfg: Config, conn, st: dict, now: float) -> list[dict]:
         who = belongs.get(a) or (x["names"][0] if x["names"] else a)
         system = conn.execute("SELECT 1 FROM remotes WHERE id=?", (who,)).fetchone() is not None
         on = bool(journal.setting(conn, host).get("on")) if host else a in kept or senders.in_config(cfg, a)
-        out.append({"address": "its journal" if host else a, "raw": a, "who": who, "calls": ", ".join(sorted(set(x["names"]) - {who}))[:120],
+        out.append({"type": "Journal" if host else "Syslog", "address": (agents.get(host) or "–") if host else a, "raw": a, "who": who, "calls": ", ".join(sorted(set(x["names"]) - {who}))[:120],
                     "lines": f"{x['lines']:,}", "lines_v": x["lines"], "seen": ago(x["last"], now), "seen_v": x["last"], "on": on,
                     "manage": f"/hosts/{host}/manage#manage-journal" if host else f"/remotes/{who}/edit#logs" if system else None,
                     "stop": not host and a in kept, "config": not host and a not in kept and senders.in_config(cfg, a)})
@@ -183,7 +186,7 @@ def _cursor(text: str):
 
 def lines(cfg: Config, conn, st: dict, q: dict, now: float) -> dict:
     """One page of results. `q` is the page's query as text; anything it can't use counts as not given."""
-    names = labels(conn, st["sources"])
+    names = senders.names(conn, st["sources"])
     period = q.get("period") if q.get("period") in PERIODS else "24h"
     level = q.get("level") if q.get("level") in LEVELS else ""
     kind = q.get("kind") if q.get("kind") in KINDS else ""
@@ -202,23 +205,37 @@ def lines(cfg: Config, conn, st: dict, q: dict, now: float) -> dict:
         since, until = at - NEAR, at + NEAR
     got = store.search(cfg.logs_dir, text=text, since=since, until=until, sources=[n for n, w in names.items() if w == who] if who else (),
                        kinds=(kind,) if kind else (), max_severity=LEVELS[level][1], limit=PAGE, before=_cursor(q.get("before", "")))
-    base = {k: v for k, v in {"q": text, "from": who, "kind": kind, "level": level, "period": period, "at": q.get("at") if at is not None else None,
+    raw, ctx = q.get("raw") == "1", _context(conn)
+
+    def say(r):
+        who = names.get(r["source"], r["source"])
+        try:
+            said = None if raw else explain.explain(r["app"], r["msg"], ctx.get(who))
+            # What was searched for has to be in view, so a sentence without it gives way to the line.
+            return said if said and text.lower() in said.lower() else None
+        except Exception:                   # a line nobody thought of must not take the page down
+            log.exception("Explaining a line of %s failed", r["app"])
+            return None
+
+    base = {k: v for k, v in {"raw": "1" if raw else None, "q": text, "from": who, "kind": kind, "level": level, "period": period, "at": q.get("at") if at is not None else None,
                               "until": q.get("until") if until is not None and at is None else None}.items() if v}
 
     def url(**more):
         return "/logs?" + urlencode({k: v for k, v in {**base, **more}.items() if v}) + "#lines"
 
     rows = [{"ts": r["ts"], "iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r["ts"])), "utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(r["ts"])),
-             "who": names.get(r["source"], r["source"]), "app": r["app"], "msg": r["msg"], "level": _level(r["severity"]),
+             "who": names.get(r["source"], r["source"]), "app": r["app"], "msg": r["msg"], "said": say(r), "level": _level(r["severity"]),
              "near": "/logs?" + urlencode({"at": f"{r['ts']:.3f}"}) + "#lines", "here": at is not None and abs(r["ts"] - at) < 0.001} for r in got["rows"]]
     more = older = None
+    live = not got["timed_out"] and at is None and until is None and not q.get("before")
     if got["cursor"]:
         older = url(before="~".join(map(str, got["cursor"])))
     if got["timed_out"]:
         # Go on from the day the search was in. When that is the first one, the same search would end in the same place.
         end = _day_end(got["reached"])
         more = url(until=f"{end:.0f}") if end < (until or now) - 1 else None
-    return {"rows": rows, "older": older, "more": more, "timed_out": got["timed_out"], "reached": got["reached"], "errors": got["errors"],
+    return {"raw": raw, "toggle": url(raw=None if raw else "1"), "live": live, "lines_url": url().replace("/logs?", "/logs/lines?", 1).partition("#")[0],
+            "clear": "/logs" + ("?raw=1" if raw else "") + "#lines", "newest": url(until=None, at=None), "rows": rows, "older": older, "more": more, "timed_out": got["timed_out"], "reached": got["reached"], "errors": got["errors"],
             "f": {"q": text, "from": who, "kind": kind, "level": level, "period": period}, "sources": sorted(set(names.values()), key=str.lower),
             "at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(at)) if at is not None else None, "paged": bool(q.get("before") or base.get("until"))}
 
@@ -253,3 +270,20 @@ def dns(cfg: Config) -> dict:
             for h in st["hits"][:100]]
     return {"lists": lists, "hits": hits, "total": len(st["hits"]), "checked": st["checked"], "read_error": st["read_error"],
             "count": f"{st['checked_24h']:,}" if st["checked_24h"] is not None else None}
+
+
+def watch(cfg: Config, conn, st: dict) -> dict:
+    """What the firewall and CrowdSec stopped. Empty parts are left out by the page."""
+    v, now = _views(), time.time()
+    names, seen, rules = senders.names(conn, st["sources"]), traffic.state(cfg, now), traffic.labels(conn)
+    ago = lambda t: v.fmt_ago(t, now)       # noqa: E731
+    return {"checked": seen["checked"], "error": seen["error"], "rules": bool(rules), "unnamed": bool(rules) and all(r["direction"] == "out" for r in rules.values()),
+            "unlogged": bool(rules) and not any(r["log"] for r in rules.values()), "lan_rule": traffic.LAN_RULE,
+            "firewall": conn.execute("SELECT 1 FROM remotes WHERE kind='opnsense' AND enabled=1").fetchone() is not None,
+            "crowdsec": conn.execute("SELECT 1 FROM remotes WHERE kind='opnsense' AND enabled=1 AND crowdsec_url IS NOT NULL AND crowdsec_url!=''").fetchone() is not None,
+            "blocked": [{"device": r["client"] or "Not known", "dest": r["dest"], "ports": (r["ports"] or "").replace(",", ", "), "tries": f"{r['tries']:,}", "seen": ago(r["last"])}
+                        for r in seen["blocked"][:50]], "blocked_total": len(seen["blocked"]),
+            "bursts": [{"device": b["client"], "tries": b["tries"], "systems": ", ".join(sorted({names.get(s, s) for s in b["systems"]})), "seen": ago(b["last"])} for b in seen["bursts"][:50]],
+            "attacks": f"{seen['attacks']:,}", "any": bool(seen["attacks"]), "since": ago(seen["since"]) if seen["since"] else None,
+            "types": [{"name": t["scenario"], "n": f"{t['n']:,}", "addresses": f"{t['addresses']:,}", "seen": ago(t["last"])} for t in seen["types"]],
+            "attackers": [{"address": a["value"], "n": f"{a['n']:,}", "types": a["types"].replace(",", ", ")[:200], "seen": ago(a["last"])} for a in seen["attackers"]]}

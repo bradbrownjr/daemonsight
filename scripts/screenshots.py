@@ -388,6 +388,7 @@ def seed_logs(cfg, conn):
     """Two hours of log lines from the sample systems, and one sender nobody has decided about."""
     from collections import Counter
     from contextlib import closing
+    from daemonsight import db
     from daemonsight.logs import journal, senders, store, syslog
     now = time.time()
     fw, nas = "192.168.1.1", "172.18.0.1"
@@ -412,6 +413,19 @@ def seed_logs(cfg, conn):
               one(120, "host:web-01", "web-01", "sshd", "Failed password for invalid user admin from 203.0.113.9 port 40112 ssh2", 36)]
     with closing(store.Store(cfg.logs_dir, 0)) as s:
         s.write(store.Batch(sorted(lines, key=lambda x: x.received), Counter({(int(now) - 60, fw, "housekeeping"): 212})))
+    from daemonsight.logs import traffic
+    lan = "5b72eae1-0000-4000-8000-000000000001"
+    snap = db.get_snapshot(conn, "firewall", "opnsense_rules")
+    db.put_snapshot(conn, "firewall", "opnsense_rules", snap.taken_at, True, None,
+                    {**snap.data, "to_listed": [{"label": lan, "direction": "in", "log": True}], "names": {"0": "Default deny / state violation rule", lan: "LAN to CrowdSec list"}})
+    conn.execute("UPDATE remotes SET crowdsec_url='http://192.0.2.1:8180' WHERE id='firewall'")
+    with closing(store.Store(cfg.logs_dir, 0)) as s:
+        s.write(store.Batch([one(300 + n * 400, fw, "router.example.lan", "filterlog",
+                                 f"100,,,{lan},igb1,match,block,in,4,0x0,,64,59748,0,DF,6,tcp,60,192.168.1.27,198.51.100.77,{52780 + n},443,0,S,1,,64240,,mss") for n in range(5)], Counter()))
+    kinds = ["crowdsecurity/http-probing"] * 7 + ["firewallservices/pf-scan-multi_ports"] * 5 + ["crowdsecurity/http-sensitive-files"] * 2
+    for n, kind in enumerate(kinds):
+        traffic.remember(cfg, "firewall", [{"id": 1000 + n, "value": f"203.0.113.{20 + n % 6}", "scenario": kind}], now - 9 * 86400 + n * 50000)
+    traffic.scan(cfg, traffic.labels(conn), now)
     asking = [dict(address="192.168.1.40", name="nas2", apps=["smbd", "crond"], first=now - 1500, last=now - 3, count=312)]
 
     class Receiver:

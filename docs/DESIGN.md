@@ -842,10 +842,9 @@ TLS sockets with a throwaway certificate.
 4. Alerts (Ntfy, Slack, Discord, email) and digests: done. Then scheduled reports, then history charts with drill-down. See "Alerts, digests and reports (phase 4)" and "History charts and drill-down (planned)".
 5. `.deb` package and docs.
 
-Log collection runs on the hub: syslog, journals from hosts, the Logs page and
-a check of DNS lookups. Still planned: CrowdSec's attack history, an alert when
-the firewall blocks an outgoing connection to a listed address, and a check for
-scanning inside the LAN. A Windows agent comes after that. See "Log collection and auditing", "Windows agent
+Log collection runs on the hub: syslog, journals from hosts, the Logs page, a
+check of DNS lookups, and what the firewall and CrowdSec stopped. A Windows
+agent comes after that. See "Log collection and auditing", "Windows agent
 (planned)" and "Maps (planned)".
 
 Later: actions (ban, unban, restart, and CrowdSec decisions;
@@ -3683,6 +3682,53 @@ which form "Add" opens.
 
 The Logs page shows a line under the system's name when all lines with that
 sender name come from one system, otherwise under the name in the line.
+
+### Lines in words
+
+`logs/explain.py` turns the lines it knows into a sentence: firewall lines, DNS
+lookups, DHCP, web requests, SSH, sudo, scheduled jobs and systemd. The raw line
+is stored as it came and is behind "Raw". A line it does not know is shown as it
+is, and so is one where the text searched for is only in the raw line. A sentence
+leaves out the query of a web address and the path of an address in a command,
+because that is where a token would be. The firewall's rule and interface names
+come from its last API reading.
+
+The newest lines refresh every 5 seconds in a box of their own, or every 30 when
+the search took more than half a second. `app.js` holds the refresh while the
+reader has paused it, scrolled down, opened a raw line or selected text, and in a
+hidden tab. Older lines and searches that ran out of time do not refresh.
+
+### What was stopped
+
+Once a minute `logs/traffic.py` reads the lines added since its last pass, from
+today's and yesterday's day files. `<data_dir>/watch.db` holds totals, not lines.
+It is not in the hub's backups, like the logs.
+
+- **Listed addresses.** A blocked connection to CrowdSec's list. The rule is known
+  by what it does: it blocks, and its destination is an alias whose name starts
+  with `crowdsec`. The firewall log carries the rule's `uuid` as its label. For
+  TCP only a first packet counts, because OPNsense also blocks late packets of
+  connections that are over. Tries in the same five minutes count as one. The
+  CrowdSec plugin's own rule works after address translation, so its lines can't
+  name the device. A logging block rule on the LAN interface can.
+- **Failed sign-ins from inside.** SSH, the OPNsense web page and the Unraid web
+  page. Only addresses that are not public count: CrowdSec and fail2ban deal with
+  the rest, and CrowdSec leaves private addresses alone.
+- **CrowdSec's own bans.** The hub reads them every two minutes with the bouncer
+  key it already has (`origins=crowdsec`) and writes each down once. A ban that
+  starts and ends while the hub is off is missed. OPNsense's own page of alerts
+  would need the plugin's whole privilege, which can also change its settings. No
+  finding: a ban means the attack was stopped.
+
+**Not seen:** a port scan from one device to another on the same network. The
+switch carries it and the firewall never gets it.
+
+| Rule | Severity | When |
+|---|---|---|
+| `traffic.listed` | Medium, High from three tries to one address | A device tried to reach an address on CrowdSec's list and was blocked |
+| `traffic.signins` | High | Ten failed sign-ins in ten minutes from one device, or failures on three systems in that time |
+
+Both close after a week without a new try.
 
 ### Journals from hosts
 

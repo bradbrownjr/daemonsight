@@ -32,6 +32,7 @@ _RULES = (
      re.compile(r"\b(?:fail\w*|error\w*|denied|refused|not allowed|exception|invalid|unsuccessful|unable|could not|timed out)\b", re.I), "system"),
     ({"configd.py"}, None, "housekeeping"),
     ({"audit"}, re.compile(r"^(?:\S+: )?action (?:allowed(?: \S+)?|[\w.-]+ allowed)(?: for user \S+)?\.?$", re.I), "housekeeping"),
+    ({"webgui"}, re.compile(r"\blog(?:in|out)\b", re.I), "signin"),         # Unraid, dynamix/include/.login.php
     ({"filterlog"}, None, "traffic"),
     ({"unbound"}, _QUERY, "dns"),
     ({"caddy", "lighttpd"}, None, "web"),

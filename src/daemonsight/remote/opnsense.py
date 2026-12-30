@@ -347,13 +347,26 @@ def _rule(r: dict) -> dict:
             "quick": _flag(r.get("quick")), "log": _flag(r.get("log"))}
 
 
+def _to_listed(rows: list[dict]) -> list[dict]:
+    """The rules that block connections to CrowdSec's list, the plugin's own and the owner's. `uuid` is the label the rule
+    has in the firewall log. The list is an alias named crowdsec_blocklists or crowdsec6_blocklists (os-crowdsec)."""
+    out = []
+    for r in rows:
+        if _flag(r.get("enabled")) and text(r.get("action"), 10).lower() in ("block", "reject") and not _flag(r.get("destination_not")) and r.get("uuid") \
+                and any(n.strip().startswith("crowdsec") for n in text(r.get("destination_net"), 400).split(",")):
+            out.append({"label": text(r["uuid"], 60), "direction": text(r.get("direction"), 6).lower(), "log": _flag(r.get("log"))})
+    return out[:50]
+
+
 def parse_rules(d: dict) -> dict:
     """The firewall's own rules. `search_rule` also returns classic rules from before the migration (`legacy`) and
     the rules OPNsense generates itself (`is_automatic`: anti-lockout, default deny, IPv6 housekeeping); the
     generated ones are counted and left out."""
     rows = _rows(d)
     rules = [_rule(r) for r in rows if not r.get("is_automatic")]
-    return {"rules": rules, "automatic": sum(1 for r in rows if r.get("is_automatic")),
+    # What the firewall log calls each rule, the generated ones included.
+    names = {text(r["uuid"], 60): text(r.get("description") or r.get("descr"), 120) for r in rows if r.get("uuid")}
+    return {"rules": rules, "to_listed": _to_listed(rows), "names": {k: v for k, v in names.items() if v}, "automatic": sum(1 for r in rows if r.get("is_automatic")),
             "legacy": sum(1 for r in rules if r["legacy"]), "total": num(d.get("total")) or len(rows)}
 
 

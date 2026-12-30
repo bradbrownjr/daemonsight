@@ -359,13 +359,14 @@ async def read(net, url: str, key: str, entries: list[dict], unresolved: list[st
                     seen.add(d["id"])
                 if len(target["bans"]) < BANS_KEPT:
                     target["bans"].append(d)
-        local, local_error = None, None
+        local, local_error, own = None, None, []
         try:
             rows = await lapi.get({"origins": LOCAL_ORIGIN, "limit": LOCAL_ROWS})
             counts: dict[str, int] = {}
             for row in rows[:LOCAL_ROWS]:
                 d = trim_decision(row)
                 if d is not None and d["origin"] == LOCAL_ORIGIN:
+                    own.append(d)
                     counts[d["scenario"] or "(no scenario)"] = counts.get(d["scenario"] or "(no scenario)", 0) + 1
             top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
             local = {"count": sum(counts.values()), "capped": len(rows) >= LOCAL_ROWS,
@@ -379,7 +380,7 @@ async def read(net, url: str, key: str, entries: list[dict], unresolved: list[st
     errors = sum(1 for r in results if isinstance(r, Exception))
     return {"v": 1, "at": now, "endpoint": url, "entries": entries, "queries": len(asked) + 1,
             "skipped": len(entries) - len({e["value"] for e, _p in asked}),
-            "errors": errors, "unresolved": unresolved, "local": local, "local_error": local_error, "fails": 0}
+            "errors": errors, "unresolved": unresolved, "own_bans": own, "local": local, "local_error": local_error, "fails": 0}
 
 
 def failed(old: dict | None) -> dict:
