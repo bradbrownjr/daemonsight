@@ -93,7 +93,7 @@ def access_page(conn, cfg: Config) -> dict:
     if a.uses_error:
         out["key_note"] = f"Last use is unknown or out of date: {a.uses_error}."
     elif a.uses_from:
-        out["key_note"] = f"Last use comes from the journal, read back to {fmt_when(a.uses_from)} at most."
+        out["key_note"] = "Last use comes from the system journal, which drops old entries. “Not seen” means it held no sign-in with that key, not that there never was one."
     if a.key_errors or a.bad_lines:
         out["key_note"] = " ".join(filter(None, [out["key_note"], f"Can't read: {'; '.join(a.key_errors[:3])}." if a.key_errors else None,
                                                  f"{a.bad_lines} line{'' if a.bad_lines == 1 else 's'} in these files hold{'s' if a.bad_lines == 1 else ''} no valid key." if a.bad_lines else None]))

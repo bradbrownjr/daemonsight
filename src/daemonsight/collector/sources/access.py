@@ -281,8 +281,10 @@ def _is_shell(command: str) -> bool:
 
 def sudo_rights(doc: dict, account: dict, hostnames: set[str]) -> dict | None:
     """{"full", "via", "nopasswd", "commands"} of an account. An excluded command ("ALL, !/usr/bin/passwd") doesn't make a rule
-    limited: sudoers(5), "Limitations of the '!' operator", says it is easily got around."""
-    full, via, nopasswd, commands = False, "", False, []
+    limited: sudoers(5), "Limitations of the '!' operator", says it is easily got around. Of an account with full rights, "nopasswd" is
+    about those: a few commands without a password beside them don't count. The last rule that matches wins (sudoers(5), "SUDOERS FILE
+    FORMAT"), so ALL overrides what came before it."""
+    full, via, nopasswd, full_free, commands = False, "", False, False, []
     for spec in doc.get("User_Specs") or []:
         if not _users_match(spec.get("User_List") or [], account) or not _hosts_match(spec.get("Host_List") or [], hostnames):
             continue
@@ -297,13 +299,14 @@ def sudo_rights(doc: dict, account: dict, hostnames: set[str]) -> dict | None:
                     continue
                 if root and (text == "ALL" or _is_shell(text)):
                     full, via = True, via if full else _via(spec["User_List"], account)
+                    full_free = free if text == "ALL" else full_free or free
                 else:
                     commands.append(clean(who + text, 200))
                 nopasswd = nopasswd or free
                 via = via or _via(spec["User_List"], account)
     if not full and not commands:
         return None
-    return {"full": full, "via": clean(via, 80), "nopasswd": nopasswd, "commands": [] if full else list(dict.fromkeys(commands))[:MAX_COMMANDS]}
+    return {"full": full, "via": clean(via, 80), "nopasswd": full_free if full else nopasswd, "commands": [] if full else list(dict.fromkeys(commands))[:MAX_COMMANDS]}
 
 
 # --- the source --------------------------------------------------------------------------------------------------------------
