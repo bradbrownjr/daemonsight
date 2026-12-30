@@ -86,6 +86,8 @@ capabilities each source needs is listed under "To verify".
 | Debian security tracker | `https://security-tracker.debian.org/tracker/data/json` | hub, 24 h | Read by the hub, a CVE at a time. Fields kept: status, fixed version, urgency, nodsa reason, a short description. [24][25] |
 | EPSS | `https://epss.empiricalsecurity.com/epss_scores-current.csv.gz` | hub, 24 h | All scores. Free, no registration; FIRST asks for attribution. [26][27] |
 | CISA KEV | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | hub, 24 h | CC0 1.0. [28] |
+| HaGeZi Threat Intelligence Feeds | [Domains](https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt) | hub, 24 h with logs enabled | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE). Up to 40 MB. |
+| Sigma crypto-mining pools | [Network Communication With Crypto Mining Pool](https://raw.githubusercontent.com/SigmaHQ/sigma/master/rules/windows/network_connection/net_connection_win_domain_crypto_mining_pools.yml) | hub, 7 days with logs enabled | Florian Roth and Nasreddine Bencherchali (Nextron Systems), [Detection Rule License 1.1](https://github.com/SigmaHQ/Detection-Rule-License). DaemonSight adds two pool domains. Up to 1 MB. |
 | CISA's SSVC rating (Automatable, Technical Impact) | `https://cveawg.mitre.org/api/cve/<CVE-ID>` | hub, a CVE at a time, again after 7 days | The CVE Services record of each CVE the hub has matched; its "CISA-ADP" container has the rating, and the record's CVSS is kept for display. No key. [86][87] |
 | Ubiquiti's CVEs | `https://services.nvd.nist.gov/rest/json/cves/2.0` for the list, CVE.org for each record | hub, 6 h, only with a UniFi system | See "UniFi Network". This product uses the NVD API but is not endorsed or certified by the NVD. [113] |
 
@@ -167,6 +169,9 @@ DaemonSight knows when it first appeared and when it cleared.
 | `outside.tagged` | Shodan tags the address `compromised`, `malware`, `c2` or `doublepulsar`. Other tags (cloud, cdn, vpn, scanner, honeypot, tor, self-signed ...) are shown on the Exposure page and make no finding | Critical |
 | `outside.vulns` | Shodan lists CVEs for the address. The detail says they are guesses from service banners and names which of them DaemonSight's own `cve.*` matches for the host also have | Medium |
 | `outside.stale` | No good answer for an address for three refreshes (at least 72 hours). The other `outside.*` findings keep following the last good answer | Low |
+| `dns.miner` | A device asked for a name on the mining pool list or a name under it | High |
+| `dns.threat` | A device asked for a name on HaGeZi's list or a name under it. The list includes scam and phishing sites as well as malware and command servers | High |
+| `dns.list_stale` | A list has had no successful update check for seven days, or none in the first day. DNS checks may miss matches | Low |
 | `outside.key` | Only with the Shodan API source: Shodan refused the key (HTTP 401 or 403), has no query credits, or the source is the Shodan API but no key is saved. One per host, key `shodan`, raised at the first failed pass instead of after 72 hours. The detail says nothing is falling back to InternetDB | Medium |
 | `unraid.ups` | The UPS is on battery (Medium; High at 30% charge or below, or when it reports low battery), charge under 50% (Medium), or its battery needs replacing (Low) | Medium, High or Low |
 | `docker.superseded_images` | Only with a Docker reader (see "Docker reader"). Images with no tag that no container uses, each with a newer image of the same repository in use: "N old image versions left by updates, X GB". Fix: `docker image prune`. The basis is the set of image ids (no sizes or dates), so an accept holds until a different image shows up | Low |
@@ -3642,10 +3647,56 @@ the current five-second batch in normal operation, or leave its lines ahead
 of its index. A backlog during a storage failure can span longer. SQLite
 WAL with synchronous NORMAL also leaves a power failure window.
 
+### Checking DNS lookups
+
+With `[logs] enabled = true`, the hub downloads the two lists above over
+HTTPS from `raw.githubusercontent.com`. Every hub requests the same files
+with a generic User-Agent and checks for changes with the previous ETag and
+Last-Modified date. The comparison runs locally. The hub never sends a
+lookup to a list provider or asks a resolver about a name from the log.
+
+The disposable `<data_dir>/threats.db` holds the lists, download status,
+matches and check times. The hub replaces a list in one transaction.
+HaGeZi's file must have at least 100,000 distinct valid domains and at
+least 90% of its header count. The Sigma rule must have at least 100
+distinct valid domains in quoted list items under `detection`, before
+the two additions. A failed update leaves the last good copy in use.
+The hub retries after an hour. An HTTP 304 counts as a successful check.
+
+Each minute a worker reads new or updated Unbound counters from
+`index.db` in batches of 2,000 over a read-only connection. The last
+committed receipt sets the starting time for the next pass, so the
+worker can catch queries still in the writer's queue. Changes in the
+hourly DNS counts tell it which older days have folded repeats. On the first
+pass and after a list changes it checks the last 30 days, so an earlier
+visit can surface when a domain is listed later. A name matches itself
+or a parent with at least two labels. The most specific match counts
+once per list. Reading a daily counter again replaces its previous
+contribution. The rolling 24-hour count measures comparisons. Each
+pass counts a name once per day, source and client across query types.
+The hub records which lists it checked, so a missing check is distinct
+from a check with no matches.
+
+Each list raises one finding per source and client address. The hub
+compares the most recent peer address for that source with the addresses
+of enabled systems. It uses the system resolver for hostnames in the
+configured URLs. If none match, it uses the first enabled OPNsense
+firewall, then the first collector. An open finding stays on its host while
+the sender's system can't be told. A damaged `threats.db` is deleted and
+downloaded again.
+An acceptance covers the set of listed domains. Further lookups of the
+same domains keep the acceptance. A new domain brings the finding back.
+Matches expire 30 days after the last lookup. A failed read holds open
+findings. Turning off log collection closes the DNS findings on startup.
+
+A lookup alone does not prove infection. A page, an ad or a mail preview
+can cause one. Repeated requests at regular intervals can point to software
+running on the device.
+
 ### Still planned
 
-The known-bad-domain check and alerts, journal uploads from collectors with
-a cursor, and the Logs page come later. Other ideas follow.
+Journal uploads from collectors with a cursor and the Logs page come later.
+Other ideas follow.
 
 ### Finding problems
 

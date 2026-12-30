@@ -61,11 +61,15 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
         tasks = []
         receiver = None
         if hub_conn is not None:
+            from ..logs import threats
             if cfg.logs.enabled:
                 from ..logs.receiver import Service
                 receiver = Service(cfg)
                 await asyncio.to_thread(receiver.start)
                 _app.state.logs = receiver
+                tasks.append(asyncio.create_task(threats.loop(cfg, hub_conn)))
+            else:
+                threats.clear_findings(hub_conn, time.time())
             # Every chore runs for the life of the hub and reads its settings again on each pass (a change on
             # the Settings page applies at the next one, with no restart). A chore that is switched off does
             # nothing, and closes the findings it left behind.

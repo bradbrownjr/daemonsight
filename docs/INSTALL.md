@@ -614,10 +614,11 @@ tracker. It needs outbound HTTPS, nothing inbound, to:
 | `codeload.github.com` | The OPNsense project's changelog (a tarball of github.com/opnsense/changelog), only while an OPNsense firewall is enabled | 0.6 MB |
 | `www.freebsd.org` | The CVE ids of a FreeBSD security advisory the changelog names (one small file each, asked for once), only for a release a firewall needs | 6 KB each |
 | `raw.githubusercontent.com` | The prioritisation table the DaemonSight repository publishes (two small JSON files, once a week; Settings, Security checks tab, CVE checks, "Fetch prioritisation table updates from the DaemonSight repository") | 20 KB |
+| `raw.githubusercontent.com` | Only with `[logs] enabled = true`, independently of CVE checks. The hub downloads HaGeZi Threat Intelligence Feeds daily and the Sigma mining pool rule by Florian Roth and Nasreddine Bencherchali (Nextron Systems, Detection Rule License 1.1) weekly. DNS lookups stay on the hub in `index.db`. The hub compares them locally using `threats.db`. | About 16 MB and 12 KB, capped at 40 MB and 1 MB |
 | `api.github.com` | The CVE id and rating of an OPNsense security advisory the changelog names (one request each, asked for once; no token, 60 requests an hour allowed) | 20 KB each |
 | `api.github.com` | For a GitHub system: the open Dependabot alerts of each repository and the names of your repositories, hourly, with your token | up to about 1 MB per repository |
 
-It fetches each every 24 hours, asking only for what changed, keeps them in
+The hub fetches the Debian, EPSS and KEV feeds every 24 hours, asking only for what changed, keeps them in
 `/data/cve/` and loads them into `/data/cve.db` (about 60 MB on disk, not
 backed up). Parsing the tracker takes about 6 seconds and 60 MB of memory.
 The first matching result shows a minute or so after the first host reports.
