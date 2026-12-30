@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from ..config import Config
 from ..logs import senders
 from ..remote import store as remote_store
-from . import log_views
+from . import log_charts, log_views
 
 BACK = re.compile(r"/(?:logs)?|/remotes/[A-Za-z0-9][A-Za-z0-9._-]{0,62}/edit")
 
@@ -24,9 +24,9 @@ def add_log_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fl
     async def logs_page(request: Request):
         require_login(request)
         now = time.time()
-        st, found = await _find(request, now)
+        st, found, drawn = await _find(request, now, True, True)
         return render(request, "logs.html", {
-            "page": "logs", "v": {"host": None, "no_filter": True}, "r": found, "new_senders": log_views.new_senders(app, cfg, conn),
+            "page": "logs", "v": {"host": None, "no_filter": True}, "r": found, "g": drawn, "new_senders": log_views.new_senders(app, cfg, conn),
             "senders": log_views.sender_rows(cfg, conn, st, now), "s": log_views.summary(cfg, st), "dns": await asyncio.to_thread(log_views.dns, cfg), "w": log_views.watch(cfg, conn, st),
             "ignored": [{"address": a, "seen": log_views._views().fmt_ago(t, now)} for a, t in sorted(senders.load(conn)["ignored"].items())],
             "PERIODS": log_views.PERIODS, "LEVELS": log_views.LEVELS, "KINDS": log_views.KINDS})
@@ -35,24 +35,38 @@ def add_log_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fl
     async def lines_only(request: Request):
         """The table by itself, for the page to refresh."""
         require_login(request)
-        _st, found = await _find(request, time.time())
+        _st, found, _drawn = await _find(request, time.time(), True, False)
         return render(request, "partials/log_lines.html", {"r": found})
 
-    async def _find(request, now):
+    @app.get("/logs/charts", response_class=HTMLResponse)
+    async def charts_only(request: Request):
+        require_login(request)
+        _st, asked, drawn = await _find(request, time.time(), False, True)
+        return render(request, "partials/log_charts.html", {"r": asked, "g": drawn, "PERIODS": log_views.PERIODS, "LEVELS": log_views.LEVELS, "KINDS": log_views.KINDS})
+
+    async def _find(request, now, lines: bool, charts: bool):
+        """The log state, one page of lines (or only what was asked for), and the charts."""
         st = await asyncio.to_thread(log_views.state, app, cfg)
+        q = dict(request.query_params)
         async with searching:
-            start = time.monotonic()
-            found = await asyncio.to_thread(_search, dict(request.query_params), st, now)
-            took = time.monotonic() - start
+            found, took = await asyncio.to_thread(_search, q, st, now, lines)
         # A search that costs a lot is repeated less often, so an open page does not keep the disk busy.
         found["every"] = 5 if took < 0.5 else 30
-        return st, found
+        drawn = None
+        if charts:
+            async with searching:
+                start = time.monotonic()
+                drawn = await asyncio.to_thread(log_charts.charts, cfg, found.pop("ask"), q.get("all") == "1")
+                drawn["every"] = max(drawn["every"], round(30 * (time.monotonic() - start)))
+        return st, found, drawn
 
-    def _search(q, st, now):
+    def _search(q, st, now, lines):
         from .. import db
+        start = time.monotonic()
         own = db.connect_reader(cfg.db_path)
         try:
-            return log_views.lines(cfg, own, st, q, now)
+            ask = log_views.Ask(cfg, own, st, q, now)
+            return {**(log_views.lines(cfg, own, ask) if lines else log_views.asked(ask)), "ask": ask}, time.monotonic() - start
         finally:
             own.close()
 

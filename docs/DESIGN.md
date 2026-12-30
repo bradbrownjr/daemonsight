@@ -3698,11 +3698,58 @@ the search took more than half a second. `app.js` holds the refresh while the
 reader has paused it, scrolled down, opened a raw line or selected text, and in a
 hidden tab. Older lines and searches that ran out of time do not refresh.
 
+### Charts of the logs
+
+The Logs page goes from the whole to one line: a chart, what there is most of,
+and the lines. Every step narrows all that is under it, and is in the page's
+address, so Back works and a view can be bookmarked. Kibana's Discover narrows
+time from its chart the same way (elastic.co, "Set the time filter"), and
+Grafana's Logs Drilldown groups lines that look alike (grafana.com, "Log
+patterns"). Both read 2026-12-30.
+
+- **Activity.** All lines, and errors and warnings, as two charts over the same
+  time. Two scales on one chart would suggest a link that isn't there. A bar is
+  a link to its own time, and a drag chooses several. "Zoom in" draws the chosen
+  time in finer steps, down to a minute.
+- **Repeated problems.** Errors and warnings that say the same count as one.
+  `counts.problem` compares the sentence from `logs/explain.py`, or the first
+  line of the message, without numbers, dates, ids and public addresses. Private
+  addresses stay, because there the device is the point. Caddy writes two lines
+  about a failed request, so its lines count by site and answer. "New" means not
+  seen before the time shown, and needs a day of older lines to compare with.
+- **Busiest.** Ports blocked from outside, DNS lookups by device and name, lines
+  by program. For a chosen problem, port or name: the addresses behind it.
+
+Counting takes about a second for 60,000 lines, so `logs/counts.py` adds the
+new lines to `<data_dir>/counts.db` once a minute. It can be deleted: the lines
+are the truth and are counted again, about 10 seconds for 400,000. Raise
+`VERSION` in it when the rules for counting change. Like the logs it is not in
+the backups.
+
+| Table | Step | Kept |
+|---|---|---|
+| `volume` (lines by system, kind, program, level) | 1 minute | 8 days |
+| `hourly` (the same) | 1 hour | As long as the logs |
+| `problem`, `port` | 30 minutes | As long as the logs |
+| `knock` (port and address), `lookup` (device and name) | 30 minutes | 8 days |
+
+What the totals can't answer is counted from the lines by the same code: a
+search for some text, and lists for less than half an hour or with finer steps.
+That stops after three seconds and says so. For a period over 8 days, lookups
+come from the store's totals by UTC day, and a port shows no number of
+addresses. A test asks every question both ways and compares the answers.
+
+The charts are drawn on the server as SVG and need no library. Without scripts
+the bars are still links. They refresh once a minute, and wait while somebody
+points at them, types in the search or has paused the page.
+
 ### What was stopped
 
 Once a minute `logs/traffic.py` reads the lines added since its last pass, from
 today's and yesterday's day files. `<data_dir>/watch.db` holds totals, not lines.
 It is not in the hub's backups, like the logs.
+When a block rule is new to the hub, both days are read again, because its first
+lines can arrive before the hub has read the rule.
 
 - **Listed addresses.** A blocked connection to CrowdSec's list. The rule is known
   by what it does: it blocks, and its destination is an alias whose name starts
@@ -3820,8 +3867,6 @@ running on the device.
 
 ### Still planned
 
-The Logs page comes later. Other ideas follow.
-
 ### Finding problems
 
 In order of effort:
@@ -3902,6 +3947,14 @@ work under the current CSP and on phones.
   one to check). Lower priority.
 
 ## History charts and drill-down (planned)
+
+The Logs page has its charts (see "Charts of the logs"). Next, in this order:
+
+1. **Findings and events:** open findings over time by severity, restarts and
+   bans per day, each linked to the list behind it.
+2. **CPU, memory, disk and network** for each host, with averages kept longer
+   than the raw points.
+3. **What was using it,** below. This needs new collectors.
 
 Phase 4 charts for CPU, memory, disk and traffic, where clicking a point
 shows what was using it at that moment.

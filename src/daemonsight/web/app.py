@@ -62,7 +62,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
         tasks = []
         receiver = None
         if hub_conn is not None:
-            from ..logs import senders, threats, traffic
+            from ..logs import counts, senders, threats, traffic
             if cfg.logs.enabled:
                 from ..logs.receiver import Service
                 receiver = Service(cfg)
@@ -72,6 +72,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                 tasks.append(asyncio.create_task(threats.loop(cfg, hub_conn)))
                 tasks.append(asyncio.create_task(senders.loop(cfg, hub_conn, receiver)))
                 tasks.append(asyncio.create_task(traffic.loop(cfg, hub_conn)))
+                tasks.append(asyncio.create_task(counts.loop(cfg)))
             else:
                 senders.report(hub_conn, {}, time.time())
                 senders.report(hub_conn, {}, time.time(), "traffic.")

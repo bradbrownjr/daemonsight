@@ -422,6 +422,24 @@ def seed_logs(cfg, conn):
     with closing(store.Store(cfg.logs_dir, 0)) as s:
         s.write(store.Batch([one(300 + n * 400, fw, "router.example.lan", "filterlog",
                                  f"100,,,{lan},igb1,match,block,in,4,0x0,,64,59748,0,DF,6,tcp,60,192.168.1.27,198.51.100.77,{52780 + n},443,0,S,1,,64240,,mss") for n in range(5)], Counter()))
+    # A day of the same systems for the charts, with one site that stops answering in the afternoon.
+    day = []
+    for n in range(0, 86400, 90):
+        busy = 2 + (n // 7200) % 4
+        day += [one(n + k * 7 + 200, fw, "router.example.lan", "unbound", f"[512:1] info: 192.168.1.{20 + (n + k) % 9} {names[(n // 90 + k) % 4]}. A IN") for k in range(busy)]
+        if n % 180 == 0:
+            day.append(one(n + 230, fw, "router.example.lan", "filterlog", f"91,,,0,igb0,match,block,in,4,0x0,,52,{4100 + n % 900},0,DF,6,tcp,60,203.0.114.{n // 180 % 40},192.0.2.1,{40000 + n % 900},{(22, 23, 443, 8443)[n // 180 % 7 % 4]},0,S"))
+        if n < 9 * 3600 and n % 540 == 0:
+            for why in ("handled request", "dial tcp 192.168.1.10:8080: connect: connection refused"):
+                day.append(one(n + 240, fw, "router.example.lan", "caddy", '{"level":"error","msg":"%s","request":{"client_ip":"192.168.1.%d","method":"GET","host":"photos.example.com","uri":"/api"},"status":502}' % (why, 21 + n % 3), 11))
+        if n % 5400 == 0:
+            day.append(one(n + 260, "host:web-01", "web-01", "shop", f"WARNING slow query took {3 + n % 7}.2 s", 12))
+        if n % 14400 == 0:
+            day.append(one(n + 280, nas, "Tower", "kernel", "md: disk3 read error, sector=81234", 3))
+    with closing(store.Store(cfg.logs_dir, 0)) as s:
+        s.write(store.Batch(sorted(day, key=lambda x: x.received), Counter()))
+    from daemonsight.logs import counts
+    counts.scan(cfg, now)
     kinds = ["crowdsecurity/http-probing"] * 7 + ["firewallservices/pf-scan-multi_ports"] * 5 + ["crowdsecurity/http-sensitive-files"] * 2
     for n, kind in enumerate(kinds):
         traffic.remember(cfg, "firewall", [{"id": 1000 + n, "value": f"203.0.113.{20 + n % 6}", "scenario": kind}], now - 9 * 86400 + n * 50000)

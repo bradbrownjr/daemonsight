@@ -46,22 +46,14 @@
   </div>
 </section>
 
+{% include "partials/log_charts.html" %}
+
 <section class="card mb-4" id="lines" aria-labelledby="lines-title">
-  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="lines-title">Lines{{ info_button("lines-info", "How search works") }}</h2>
-    {{ info_panel("lines-info", "How search works", "Search finds lines that hold the text exactly as typed, upper or lower case. The start of the last word is enough: weath finds weather. The middle of a word is not found. Choose a line's time to see what every system logged in the five minutes before and after it. Lines the hub understands are put into words. Raw shows a line as it came. The list refreshes by itself and waits while you scroll, open a raw line or select text.") }}  <div class="card-actions d-flex flex-wrap align-items-center gap-2">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="lines-title">Lines{{ info_button("lines-info", "How the lines are shown") }}</h2>
+    {{ info_panel("lines-info", "How the lines are shown", "Choose a line's time to see what every system logged in the five minutes before and after it. Lines the hub understands are put into words. Raw shows a line as it came. The list refreshes by itself and waits while you scroll, open a raw line or select text.") }}  <div class="card-actions d-flex flex-wrap align-items-center gap-2">
       {% if r.live %}<span class="text-secondary small" id="log-state" role="status" hidden></span><button type="button" class="btn btn-sm" id="log-pause" aria-pressed="false" hidden>Pause</button>{% endif %}
       <a class="btn btn-sm" href="{{ r.toggle }}">{{ 'Show in words' if r.raw else 'Show raw lines' }}</a>
     </div>
-  </div>
-  <div class="card-body">
-    <form method="get" action="/logs#lines" class="ds-logform" role="search">{% if r.raw %}<input type="hidden" name="raw" value="1">{% endif %}
-      <div class="ds-logform-q"><label class="form-label" for="log-q">Text</label><input type="search" class="form-control" id="log-q" name="q" value="{{ r.f.q }}" maxlength="200" autocomplete="off" spellcheck="false"></div>
-      <div><label class="form-label" for="log-from">System</label><select class="form-select" id="log-from" name="from"><option value="">All systems</option>{% for n in r.sources %}<option{% if n == r.f['from'] %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="log-kind">Kind</label><select class="form-select" id="log-kind" name="kind"><option value="">Any kind</option>{% for k, t in KINDS.items() %}<option value="{{ k }}"{% if k == r.f.kind %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="log-level">Level</label><select class="form-select" id="log-level" name="level">{% for k, t in LEVELS.items() %}<option value="{{ k }}"{% if k == r.f.level %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="log-period">Period</label><select class="form-select" id="log-period" name="period">{% for k, t in PERIODS.items() %}<option value="{{ k }}"{% if k == r.f.period %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
-      <div class="ds-logform-go"><button class="btn btn-primary w-100" type="submit">Search</button></div>
-    </form>
   </div>
   {% include "partials/log_lines.html" %}
 </section>

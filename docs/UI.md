@@ -259,6 +259,22 @@ These apply to every page. Owner rules, kept as written.
 - A list that changes every few seconds sits in a box of its own height, says
   whether it is live, and has a Pause button. WCAG 2.2.2 (A) asks for a way to pause it [S17].
 
+## Charts
+
+- **One question, one chart, one scale.** Two amounts of a different size are two
+  charts over the same time, never two scales on one.
+- **Blue is an amount, orange an error or warning** (`--ds-bar`, `--ds-bar-bad`).
+  Red stays for findings. The pair was checked for contrast (3:1 or more) and
+  colour blindness on the light and the dark card.
+- **Every mark leads somewhere.** A bar or a row is a link that narrows the page.
+  What it is narrowed to stands under the search with a Remove button.
+- **The numbers are there without a mouse:** on keyboard focus, in the link's
+  name, and in a table folded under the chart. One tab stop for a chart, arrow
+  keys inside it.
+- **Ranked lists are bars from one line,** longest first, with the number beside
+  each. No pie charts.
+- **Say when a count is not complete,** in the card, in bold.
+
 ## Motion and print
 
 - **Motion is short and optional.** Arrows turn in about 0.15 s, and a flash

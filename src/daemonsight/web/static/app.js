@@ -217,6 +217,119 @@
       t.title = t.textContent;
       t.textContent = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
     });
+    each(document.querySelectorAll("time[data-ds-clock]"), function (t) {
+      var d = new Date(t.getAttribute("datetime")), today = d.toDateString() === new Date().toDateString();
+      t.removeAttribute("data-ds-clock");
+      t.title = t.textContent;
+      t.textContent = d.toLocaleString(undefined, today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    });
+    each(document.querySelectorAll("time[data-ds-until]"), function (t) {
+      var a = new Date(t.getAttribute("datetime")), b = new Date(t.getAttribute("data-ds-until"));
+      t.removeAttribute("data-ds-until");
+      t.title = t.textContent;
+      t.textContent = timeSpan(a, b);
+    });
+    each(document.querySelectorAll("text[data-ds-tick]"), function (t) {
+      var d = new Date(t.getAttribute("data-ds-at")), day = t.getAttribute("data-ds-tick") === "day" || (d.getHours() === 0 && d.getMinutes() === 0);
+      t.removeAttribute("data-ds-tick");
+      t.textContent = day ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+        : d.toLocaleTimeString(undefined, d.getMinutes() ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });
+    });
+  }
+
+  function timeSpan(a, b) {
+    var f = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return f.formatRange ? f.formatRange(a, b) : f.format(a) + " to " + f.format(b);
+  }
+
+  // Charts. Every bar is a link to its own time, so they work without this. Here come the numbers under the pointer, one tab stop
+  // for each chart with the arrow keys inside it, and dragging across several bars with a mouse or pen.
+  var chartOver = false, chartDrag = null;
+  function chartBars(figure) { return figure.querySelectorAll(".ds-bar"); }
+  function chartMark(from, to, cls) {
+    each(document.querySelectorAll(".ds-chart"), function (f) {
+      each(chartBars(f), function (b, i) { b.classList.toggle(cls, from !== null && i >= Math.min(from, to) && i <= Math.max(from, to)); });
+    });
+  }
+  function chartTip(figure, from, to) {
+    var tip = figure.querySelector(".ds-chart-tip"), bars = chartBars(figure), other = document.querySelectorAll(".ds-chart");
+    if (from === null) { if (tip) tip.remove(); return; }
+    if (!tip) { tip = document.createElement("div"); tip.className = "ds-chart-tip"; figure.appendChild(tip); }
+    var lo = Math.min(from, to), hi = Math.max(from, to), n = 0, bad = 0;
+    for (var i = lo; i <= hi; i++) {
+      n += Number(bars[i].getAttribute("data-n").replace(/,/g, ""));
+      bad += Number(bars[i].getAttribute("data-bad").replace(/,/g, ""));
+    }
+    // The second chart's bars are the errors themselves. The first chart has both numbers.
+    if (other.length > 1) { n = 0; for (i = lo; i <= hi; i++) n += Number(chartBars(other[0])[i].getAttribute("data-n").replace(/,/g, "")); }
+    tip.textContent = "";
+    [timeSpan(new Date(bars[lo].getAttribute("data-a") * 1000), new Date(bars[hi].getAttribute("data-b") * 1000)),
+      n === bad && bad ? "" : n.toLocaleString() + (n === 1 ? " line" : " lines"), bad ? bad.toLocaleString() + (bad === 1 ? " error or warning" : " errors and warnings") : ""].forEach(function (text, k) {
+      if (!text) return;
+      var row = document.createElement(k === 1 ? "strong" : "div");
+      row.textContent = text;
+      tip.appendChild(row);
+    });
+    var box = figure.getBoundingClientRect(), a = bars[lo].getBoundingClientRect(), b = bars[hi].getBoundingClientRect();
+    var left = b.right - box.left + 8;
+    if (left + tip.offsetWidth > box.width) left = a.left - box.left - tip.offsetWidth - 8;
+    tip.style.left = Math.max(0, left) + "px";
+  }
+  function chartAt(figure, x) {
+    var plot = figure.querySelector(".ds-chart-plot").getBoundingClientRect(), n = chartBars(figure).length;
+    return Math.max(0, Math.min(n - 1, Math.floor((x - plot.left) * n / plot.width)));
+  }
+  function chartLeave(figure) { chartOver = false; chartMark(null, null, "ds-bar-on"); chartTip(figure, null); }
+  function initCharts() {
+    each(document.querySelectorAll(".ds-chart:not([data-ds-ready])"), function (figure) {
+      figure.setAttribute("data-ds-ready", "");
+      var plot = figure.querySelector(".ds-chart-plot"), links = figure.querySelectorAll("a.ds-bar");
+      each(links, function (a, i) { a.setAttribute("tabindex", i === links.length - 1 ? "0" : "-1"); });
+      plot.addEventListener("pointermove", function (e) {
+        var i = chartAt(figure, e.clientX);
+        if (chartDrag) { if (chartDrag.figure !== figure) return; chartDrag.to = i; chartMark(chartDrag.from, i, "ds-bar-sel"); chartTip(figure, chartDrag.from, i); return; }
+        chartOver = true;
+        chartMark(i, i, "ds-bar-on");
+        chartTip(figure, i, i);
+      });
+      plot.addEventListener("pointerleave", function () { if (!chartDrag) chartLeave(figure); });
+      plot.addEventListener("dragstart", function (e) { e.preventDefault(); });
+      plot.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0 || e.pointerType === "touch" || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        var i = chartAt(figure, e.clientX);
+        chartDrag = { figure: figure, from: i, to: i };
+      });
+      plot.addEventListener("focusin", function (e) {
+        var a = e.target.closest("a.ds-bar"), i = Array.prototype.indexOf.call(chartBars(figure), a);
+        if (!a || !a.matches(":focus-visible")) return;
+        chartMark(i, i, "ds-bar-on");
+        chartTip(figure, i, i);
+      });
+      plot.addEventListener("focusout", function () { if (!chartDrag) chartLeave(figure); });
+      plot.addEventListener("keydown", function (e) {
+        var here = Array.prototype.indexOf.call(links, e.target.closest("a.ds-bar"));
+        var to = { ArrowLeft: here - 1, ArrowRight: here + 1, Home: 0, End: links.length - 1 }[e.key];
+        if (here < 0 || to === undefined || !links[to]) return;
+        e.preventDefault();
+        links[here].setAttribute("tabindex", "-1");
+        links[to].setAttribute("tabindex", "0");
+        links[to].focus();
+      });
+    });
+  }
+  document.addEventListener("pointerup", function () {
+    var d = chartDrag;
+    if (!d) return;
+    chartDrag = null;
+    chartMark(null, null, "ds-bar-sel");
+    if (d.from === d.to) return;                 // one bar: its own link
+    var bars = chartBars(d.figure), lo = Math.min(d.from, d.to), hi = Math.max(d.from, d.to);
+    window.location.href = d.figure.getAttribute("data-ds-chart").replace("WINDOW", bars[lo].getAttribute("data-a") + "-" + bars[hi].getAttribute("data-b"));
+  });
+  document.addEventListener("pointercancel", function () { if (chartDrag) { chartMark(null, null, "ds-bar-sel"); chartLeave(chartDrag.figure); chartDrag = null; } });
+  function chartsHeld() {
+    var all = document.getElementById("log-charts");
+    return logPaused || document.hidden || chartOver || !!chartDrag || !!(all && all.contains(document.activeElement));
   }
 
   // The Logs page refreshes its lines. It waits while somebody pauses it, scrolls down, has a raw line open or selects text.
@@ -237,6 +350,7 @@
   }
   function initLog() {
     localTimes();
+    initCharts();
     var button = document.getElementById("log-pause");
     if (!button) return;
     button.addEventListener("click", function () { logPaused = !logPaused; logState(); });
@@ -491,9 +605,10 @@
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       var elt = e.detail && e.detail.elt;
       if (elt && /every/.test(elt.getAttribute("hx-trigger") || "") &&
-          (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]") || (elt.id === "log-live" && logHeld()))) e.preventDefault();
+          (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]") || (elt.id === "log-live" && logHeld()) ||
+            (elt.id === "log-charts" && chartsHeld()))) e.preventDefault();
     });
-    document.body.addEventListener("htmx:afterSettle", function () { applyAll(); localTimes(); logState(); });
+    document.body.addEventListener("htmx:afterSettle", function () { applyAll(); localTimes(); initCharts(); logState(); });
     initLog();
     initMenu();
     initAccount();

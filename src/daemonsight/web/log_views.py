@@ -7,11 +7,12 @@ import re
 import sqlite3
 import time
 from contextlib import closing
+from dataclasses import replace
 from urllib.parse import urlencode
 
 from .. import db, hub
 from ..config import Config
-from ..logs import explain, journal, senders, store, threats, traffic
+from ..logs import counts, explain, journal, senders, store, threats, traffic
 
 log = logging.getLogger("daemonsight.logs")
 PAGE = 100
@@ -19,6 +20,8 @@ PERIODS = {"1h": ("1 hour", 3600), "24h": ("24 hours", 86400), "7d": ("7 days", 
 LEVELS = {"": ("Any level", None), "warning": ("Warnings and worse", 4), "error": ("Errors and worse", 3)}
 KINDS = {"traffic": "Firewall traffic", "dns": "DNS lookups", "signin": "Sign-ins", "web": "Web server", "kernel": "Kernel", "system": "Everything else"}
 SEVERITY = ("Emergency", "Alert", "Critical", "Error", "Warning", "Notice", "Info", "Debug")
+BAR_SECONDS = (60, 300, 1800, 3600, 10800, 43200, 86400, 7 * 86400)     # what one bar can stand for
+BARS = 96
 NEAR = 300              # seconds either side of a line, for "what else happened then"
 
 # Why a line was not stored, in the order shown. "not-allowed" has a card of its own.
@@ -173,6 +176,10 @@ def system_card(app, cfg: Config, conn, row) -> dict | None:
     return {"rows": mine, "suggested": suggested, "asking": asking, "steps": STEPS.get(row["kind"], []), "missing": missing}
 
 
+def _iso(ts: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
 def _level(n: int | None) -> dict:
     if n is None:
         return {"text": "", "badge": ""}
@@ -184,60 +191,135 @@ def _cursor(text: str):
     return (float(m[1]), m[2], int(m[3])) if m else None
 
 
-def lines(cfg: Config, conn, st: dict, q: dict, now: float) -> dict:
-    """One page of results. `q` is the page's query as text; anything it can't use counts as not given."""
-    names = senders.names(conn, st["sources"])
-    period = q.get("period") if q.get("period") in PERIODS else "24h"
-    level = q.get("level") if q.get("level") in LEVELS else ""
-    kind = q.get("kind") if q.get("kind") in KINDS else ""
-    who = q.get("from") if q.get("from") in names.values() else ""
-    text = (q.get("q") or "").strip()[:200]
-    since = now - PERIODS[period][1] if PERIODS[period][1] else None
-    until = at = None
-    try:
-        at = float(q["at"]) if q.get("at") else None
-        until = float(q["until"]) if q.get("until") else None
-        if not all(v is None or 0 <= v <= 4e9 for v in (at, until)):
-            at = until = None
-    except ValueError:
-        at = None
-    if at is not None:
-        since, until = at - NEAR, at + NEAR
-    got = store.search(cfg.logs_dir, text=text, since=since, until=until, sources=[n for n, w in names.items() if w == who] if who else (),
-                       kinds=(kind,) if kind else (), max_severity=LEVELS[level][1], limit=PAGE, before=_cursor(q.get("before", "")))
-    raw, ctx = q.get("raw") == "1", _context(conn)
+def _span(text: str, now: float) -> tuple[int, int] | None:
+    """A time window in the address, as 1767100000-1767101800."""
+    m = re.fullmatch(r"(\d{1,10})-(\d{1,10})", text or "")
+    a, b = (int(m[1]), int(m[2])) if m else (0, 0)
+    return (a, b) if 0 < b - a <= 10 * 366 * 86400 and a < now else None
+
+
+class Ask:
+    """What the page was asked for. Anything in the address it can't use counts as not given.
+
+    `period` is what the charts show, `view` replaces it when somebody zoomed in, and `win` is the part of the chart that was
+    chosen: the lists and the lines are about that part."""
+
+    def __init__(self, cfg: Config, conn, st: dict, q: dict, now: float):
+        self.now, self.names = now, senders.names(conn, st["sources"])
+        self.period = q.get("period") if q.get("period") in PERIODS else "24h"
+        self.level = q.get("level") if q.get("level") in LEVELS else ""
+        self.kind = q.get("kind") if q.get("kind") in KINDS else ""
+        self.who = q.get("from") if q.get("from") in self.names.values() else ""
+        self.text = (q.get("q") or "").strip()[:200]
+        self.raw, self.before = q.get("raw") == "1", _cursor(q.get("before", ""))
+        self.at = self.until = None
+        try:
+            at = float(q["at"]) if q.get("at") else None
+            until = float(q["until"]) if q.get("until") else None
+            if all(v is None or 0 <= v <= 4e9 for v in (at, until)):
+                self.at, self.until = at, until if at is None else None
+        except ValueError:
+            pass
+        self.view, self.win = _span(q.get("view"), now), _span(q.get("win"), now)
+        if self.at is not None:
+            self.view, self.win = (int(self.at) - 3600, int(self.at) + 3600), None
+        pick = self._pick(cfg, q)
+        self.pick = {k: v for k, v in pick.items() if k in ("p", "port", "dev", "name", "app", "src")}
+        self.chosen = pick.get("chosen")            # the problem, as it was counted
+
+        # The charts: whole steps, so a bar is never a part of one.
+        offset = int(time.localtime(now).tm_gmtoff // 3600 * 3600)
+        length = PERIODS[self.period][1]
+        begin, end = self.view or (now - length if length else self._first(st, now), now)
+        self.step = next((x for x in BAR_SECONDS if (end - begin) / x <= BARS), BAR_SECONDS[-1])
+        while (end - begin) / self.step > BARS:
+            self.step *= 2
+        self.offset = offset if self.step > 1800 else 0
+        slots = counts.steps(begin, end, self.step, self.offset)
+        self.slots, self.start, self.end = slots, slots[0], slots[-1] + self.step
+        self.scope = (self.at - NEAR, self.at + NEAR) if self.at is not None else self.win or (self.start, self.end)
+        sources = tuple(n for n, w in self.names.items() if w == self.who) if self.who else ()
+        self.want = counts.Want(self.start, self.end, self.text, sources, (self.kind,) if self.kind else (), LEVELS[self.level][1])
+        if self.chosen:
+            c = self.chosen
+            self.want = replace(self.want, sources=self._both(sources, c["source"]), app=c["app"], problem=c["id"], said=c["text"])
+        elif "port" in self.pick:
+            self.want = replace(self.want, port=self.pick["port"])
+        elif "name" in self.pick:
+            self.want = replace(self.want, client=self.pick["dev"], name=self.pick["name"])
+        elif "app" in self.pick:
+            self.want = replace(self.want, sources=self._both(sources, self.pick["src"]), app=self.pick["app"])
+        self.base = {k: v for k, v in {
+            "raw": "1" if self.raw else None, "q": self.text, "from": self.who, "kind": self.kind, "level": self.level, "period": self.period, **self.pick,
+            "at": q.get("at") if self.at is not None else None, "until": q.get("until") if self.until is not None else None,
+            "view": "-".join(map(str, self.view)) if self.view and self.at is None else None, "win": "-".join(map(str, self.win)) if self.win else None}.items() if v}
+
+    @staticmethod
+    def _both(sources: tuple, one: str) -> tuple:
+        """The chosen program's system, or nothing at all when another system was asked for."""
+        return (one,) if not sources or one in sources else ("\0",)
+
+    @staticmethod
+    def _first(st: dict, now: float) -> float:
+        return min(_day_end(st["oldest_day"]) - 86400, now - 3600) if st.get("oldest_day") else now - 86400
+
+    @staticmethod
+    def _pick(cfg: Config, q: dict) -> dict:
+        """The one row that was chosen in a list, if any."""
+        if re.fullmatch(r"[0-9a-f]{12}", q.get("p") or "") and (found := counts.problem_named(cfg, q["p"])):
+            return {"p": q["p"], "chosen": found}
+        if re.fullmatch(r"\d{1,5}/(?:tcp|udp)", q.get("port") or ""):
+            return {"port": q["port"]}
+        if q.get("dev") and q.get("name"):
+            return {"dev": q["dev"][:64], "name": q["name"][:255].lower()}
+        if q.get("app") is not None and q.get("src"):
+            return {"app": q["app"][:64], "src": q["src"][:255]}
+        return {}
+
+    def url(self, page: str = "/logs", hash_: str = "", **more) -> str:
+        """This page's address with some of it changed. None takes a part out."""
+        return f"{page}?" + urlencode({k: v for k, v in {**self.base, **more}.items() if v not in (None, "")}) + (f"#{hash_}" if hash_ else "")
+
+
+def asked(ask: Ask) -> dict:
+    """What the search form shows."""
+    return {"raw": ask.raw, "f": {"q": ask.text, "from": ask.who, "kind": ask.kind, "level": ask.level, "period": ask.period}, "pick": ask.pick,
+            "sources": sorted(set(ask.names.values()), key=str.lower)}
+
+
+def lines(cfg: Config, conn, ask: Ask) -> dict:
+    """One page of results."""
+    since, until = ask.scope
+    # The end is a guess at now: a sender's clock may run a little ahead, and its newest line belongs on the page.
+    until = min(x for x in (until if ask.win or ask.view or ask.at is not None else None, ask.until, 4e9) if x is not None)
+    since = None if ask.period == "all" and not (ask.win or ask.view) and ask.at is None else since
+    got = store.search(cfg.logs_dir, since=since, until=until if until < 4e9 else None, limit=PAGE, before=ask.before, **ask.want.search())
+    ctx = _context(conn)
 
     def say(r):
-        who = names.get(r["source"], r["source"])
         try:
-            said = None if raw else explain.explain(r["app"], r["msg"], ctx.get(who))
+            said = None if ask.raw else explain.explain(r["app"], r["msg"], ctx.get(ask.names.get(r["source"], r["source"])))
             # What was searched for has to be in view, so a sentence without it gives way to the line.
-            return said if said and text.lower() in said.lower() else None
+            return said if said and ask.text.lower() in said.lower() else None
         except Exception:                   # a line nobody thought of must not take the page down
             log.exception("Explaining a line of %s failed", r["app"])
             return None
 
-    base = {k: v for k, v in {"raw": "1" if raw else None, "q": text, "from": who, "kind": kind, "level": level, "period": period, "at": q.get("at") if at is not None else None,
-                              "until": q.get("until") if until is not None and at is None else None}.items() if v}
-
-    def url(**more):
-        return "/logs?" + urlencode({k: v for k, v in {**base, **more}.items() if v}) + "#lines"
-
-    rows = [{"ts": r["ts"], "iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r["ts"])), "utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(r["ts"])),
-             "who": names.get(r["source"], r["source"]), "app": r["app"], "msg": r["msg"], "said": say(r), "level": _level(r["severity"]),
-             "near": "/logs?" + urlencode({"at": f"{r['ts']:.3f}"}) + "#lines", "here": at is not None and abs(r["ts"] - at) < 0.001} for r in got["rows"]]
+    rows = [{"ts": r["ts"], "iso": _iso(r["ts"]), "utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(r["ts"])),
+             "who": ask.names.get(r["source"], r["source"]), "app": r["app"], "msg": r["msg"], "said": say(r), "level": _level(r["severity"]),
+             "near": "/logs?" + urlencode({"at": f"{r['ts']:.3f}"}) + "#lines", "here": ask.at is not None and abs(r["ts"] - ask.at) < 0.001} for r in got["rows"]]
     more = older = None
-    live = not got["timed_out"] and at is None and until is None and not q.get("before")
+    live = not got["timed_out"] and ask.at is None and ask.until is None and not ask.before and not ask.win and not ask.view
     if got["cursor"]:
-        older = url(before="~".join(map(str, got["cursor"])))
+        older = ask.url(hash_="lines", before="~".join(map(str, got["cursor"])))
     if got["timed_out"]:
         # Go on from the day the search was in. When that is the first one, the same search would end in the same place.
         end = _day_end(got["reached"])
-        more = url(until=f"{end:.0f}") if end < (until or now) - 1 else None
-    return {"raw": raw, "toggle": url(raw=None if raw else "1"), "live": live, "lines_url": url().replace("/logs?", "/logs/lines?", 1).partition("#")[0],
-            "clear": "/logs" + ("?raw=1" if raw else "") + "#lines", "newest": url(until=None, at=None), "rows": rows, "older": older, "more": more, "timed_out": got["timed_out"], "reached": got["reached"], "errors": got["errors"],
-            "f": {"q": text, "from": who, "kind": kind, "level": level, "period": period}, "sources": sorted(set(names.values()), key=str.lower),
-            "at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(at)) if at is not None else None, "paged": bool(q.get("before") or base.get("until"))}
+        more = ask.url(hash_="lines", until=f"{end:.0f}") if end < min(until, ask.now) - 1 else None
+    return {**asked(ask), "toggle": ask.url(hash_="lines", raw=None if ask.raw else "1"), "live": live, "lines_url": ask.url("/logs/lines"),
+            "clear": "/logs" + ("?raw=1" if ask.raw else "") + "#activity", "newest": ask.url(hash_="lines", until=None, at=None), "rows": rows, "older": older, "more": more,
+            "timed_out": got["timed_out"], "reached": got["reached"], "errors": got["errors"],
+            "at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(ask.at)) if ask.at is not None else None, "paged": bool(ask.before or ask.until is not None)}
 
 
 def _day_end(date: str) -> float:

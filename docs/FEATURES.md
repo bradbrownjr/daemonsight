@@ -290,6 +290,9 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   Each system's page says whether its logs are kept and how to make it send
   them. A device that starts sending is asked about once. Off until you switch
   it on.
+- **Charts that lead to the lines.** The Logs page shows lines, errors and
+  warnings over time, the problems that repeat, and the busiest ports, lookups
+  and programs. Choose a bar or a row and everything below shows only that.
 - **Logs in words.** Firewall, DNS, web, SSH and system lines are shown as plain
   sentences that refresh by themselves, with the raw line one click away.
 - **Suspicious devices.** A finding when a device at home tries to reach an address
