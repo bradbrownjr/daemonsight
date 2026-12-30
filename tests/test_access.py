@@ -213,6 +213,22 @@ def test_what_sudo_allows(doc):
     assert not everyone["full"] and everyone["commands"] == ["/usr/bin/uptime"]
 
 
+@pytest.mark.parametrize("rules, free", [
+    ("%sudo ALL=(ALL:ALL) ALL\nal ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart web", False),      # everything else still asks
+    ("%sudo ALL=(ALL:ALL) ALL\nal ALL=(ALL) NOPASSWD: ALL", True),
+    ("al ALL=(ALL) NOPASSWD: ALL\n%sudo ALL=(ALL:ALL) ALL", False),                                  # the last rule that matches wins
+    ("%sudo ALL=(ALL:ALL) ALL\nal ALL=(root) NOPASSWD: /bin/bash", True),                            # a root shell without a password
+    ("al ALL=(ALL) NOPASSWD: ALL\nal ALL=(root) /bin/bash", True),
+])
+def test_whether_full_rights_ask_for_a_password(tmp_path, rules, free):
+    if shutil.which("cvtsudoers") is None:
+        pytest.skip("no sudo here")
+    (tmp_path / "sudoers").write_text(rules + "\n")
+    doc = json.loads(subprocess.run(["cvtsudoers", "-e", "-f", "json", tmp_path / "sudoers"], capture_output=True, text=True, check=True).stdout)
+    got = src.sudo_rights(doc, person("al", 1000, "sudo"), {"web01"})
+    assert got["full"] and got["nopasswd"] is free
+
+
 def test_a_skipped_include_makes_the_read_incomplete(tmp_path, monkeypatch):
     if shutil.which("cvtsudoers") is None:
         pytest.skip("no sudo here")
