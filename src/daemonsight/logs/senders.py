@@ -111,6 +111,15 @@ def owners(conn) -> dict[str, str]:
     return out
 
 
+def names(conn, sources: list[dict]) -> dict[str, str]:
+    """Name in the lines -> the system's name here, or the same name when it isn't one system's."""
+    belongs = owners(conn)
+    out: dict[str, set] = {}
+    for r in sources:
+        out.setdefault(r["name"], set()).add(belongs.get(r["address"], r["name"]))
+    return {name: next(iter(who)) if len(who) == 1 else name for name, who in out.items()}
+
+
 def new(conn, cfg: Config, state: dict, now: float) -> list[dict]:
     """The senders nobody has decided about, busiest first: address, name, apps, first, last, count."""
     s = load(conn)
@@ -189,10 +198,10 @@ def evaluate(conn, cfg: Config, state: dict, now: float) -> dict[str, list[Findi
     return out
 
 
-def report(conn, found: dict[str, list[Finding]], now: float) -> None:
-    held = {r["host"] for r in conn.execute("SELECT DISTINCT host FROM findings WHERE rule LIKE 'logs.%' AND resolved_at IS NULL")}
+def report(conn, found: dict[str, list[Finding]], now: float, prefix: str = "logs.") -> None:
+    held = {r["host"] for r in conn.execute("SELECT DISTINCT host FROM findings WHERE rule LIKE ? AND resolved_at IS NULL", (prefix + "%",))}
     for host in sorted(held | found.keys()):
-        for change, f in db.reconcile_findings(conn, host, now, found.get(host, []), only_prefix="logs."):
+        for change, f in db.reconcile_findings(conn, host, now, found.get(host, []), only_prefix=prefix):
             if change == "opened":
                 db.add_event(conn, host, now, "finding_opened", f.title, severity=f.severity, detail=f.detail, link=f.link)
             else:

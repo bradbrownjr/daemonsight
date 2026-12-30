@@ -1,0 +1,26 @@
+{# The log lines, refreshed by themselves on the newest page. app.js holds the refresh while somebody reads. #}
+<div id="log-live"{% if r.live %} hx-get="{{ r.lines_url }}" hx-trigger="every {{ r.every }}s" hx-swap="outerHTML"{% endif %}>
+  {% if r.at %}<div class="card-body border-top py-2">Every system around <time datetime="{{ r.at }}">{{ r.at }}</time>. <a href="{{ r.clear }}">Back to all lines</a></div>{% endif %}
+  {% if r.rows %}
+  <div class="table-responsive ds-logbox" id="log-box" tabindex="0" role="region" aria-label="Log lines">
+    <table class="table table-sm card-table ds-loglines">
+      <thead><tr><th>Time</th><th>System</th><th>Program</th><th>Message</th></tr></thead>
+      <tbody>
+        {% for x in r.rows %}
+        <tr{% if x.here %} class="ds-logline-here"{% endif %}>
+          <td class="text-nowrap" data-label="Time"><a href="{{ x.near }}" class="text-reset" title="What every system logged around this time"><time datetime="{{ x.iso }}" data-ds-local>{{ x.utc }} UTC</time></a></td>
+          <td data-label="System">{{ x.who }}</td>
+          <td data-label="Program">{{ x.app }}</td>
+          <td data-label="Message">{% if x.level.badge %}<span class="badge {{ x.level.badge }}">{{ x.level.text }}</span> {% endif %}{% if x.said %}{{ x.said }}<details class="ds-hold ds-raw"><summary>Raw</summary><code>{{ x.msg }}</code></details>{% else %}<span class="font-monospace small">{{ x.msg }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not r.timed_out %}
+  <div class="card-body text-secondary border-top">No lines match{% if r.f.period != 'all' and not r.at %} in this period{% endif %}.</div>
+  {% endif %}
+  {% if r.errors %}<div class="card-body border-top py-2"><strong>These results are not complete.</strong> The log file{{ 's' if r.errors|length != 1 }} of {{ r.errors[:5]|join(', ') }} can't be read.</div>{% endif %}
+  {% if r.timed_out %}<div class="card-body border-top py-2"><strong>These results are not complete.</strong> The search stopped after three seconds, at {{ r.reached }}. {% if r.more %}<a href="{{ r.more }}">Keep looking further back</a>{% else %}Choose a system, a kind or a shorter period.{% endif %}</div>{% endif %}
+  {% if r.older or r.paged %}<div class="card-footer d-flex gap-2">{% if r.paged %}<a class="btn" href="{{ r.newest }}">Newest</a>{% endif %}{% if r.older %}<a class="btn ms-auto" href="{{ r.older }}">Older lines</a>{% endif %}</div>{% endif %}
+</div>

@@ -270,7 +270,15 @@ async def read_crowdsec(conn, cfg: Config, row, net: Net, now: float, results: d
         rl = opnsense_rules.interface_roles({"interfaces": iface}, roles.load_overrides(conn, row["id"]))
         entries, unresolved = crowdsec.protected(iface, rl, crowdsec_hosts(conn, row["id"]), store.never_list(row), row["id"],
                                                   home.current(settings.effective(cfg, conn).home.addresses, home.load(conn))["addresses"])
-        results[crowdsec.SNAPSHOT] = (True, None, await crowdsec.read(net, url, key, entries, unresolved, now))
+        data = await crowdsec.read(net, url, key, entries, unresolved, now)
+        own = data.pop("own_bans")              # for the history on the Logs page, not for the snapshot
+        results[crowdsec.SNAPSHOT] = (True, None, data)
+        if own and cfg.logs.enabled:
+            from ..logs import traffic
+            try:
+                await asyncio.to_thread(traffic.remember, cfg, row["id"], own, now)
+            except Exception:                   # the bans on protected addresses matter more than the history
+                log.exception("Keeping CrowdSec's bans failed")
     except RemoteError as exc:
         results[crowdsec.SNAPSHOT] = (False, crowdsec.error_text(exc, key), crowdsec.failed(old))
     except (KeyError, TypeError, ValueError, AttributeError) as exc:

@@ -1317,6 +1317,8 @@ What the script does:
   way from its own template.
 - Runs `daemonsight hub update --all`, which asks every host that is behind to
   install the hub's version.
+- Removes old DaemonSight images that no container uses, except the version that
+  ran before. Images of other projects are left alone.
 
 It never deletes data: `/data` is a folder on the server and `docker rm` leaves
 it alone. Each failure ends the script with its own exit code and a message

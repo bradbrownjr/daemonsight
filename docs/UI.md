@@ -252,6 +252,13 @@ These apply to every page. Owner rules, kept as written.
 - **Phone forms are one column.** Settings rows stack under 768 px. (Project
   practice.)
 
+## Parts that refresh by themselves
+
+- Only the part that changes is replaced, never the page.
+- A refresh waits while the reader has a panel or a `details.ds-hold` open in it.
+- A list that changes every few seconds sits in a box of its own height, says
+  whether it is live, and has a Pause button. WCAG 2.2.2 (A) asks for a way to pause it [S17].
+
 ## Motion and print
 
 - **Motion is short and optional.** Arrows turn in about 0.15 s, and a flash
@@ -327,6 +334,8 @@ Read for this document on 2026-11-19 unless marked.
 - S16. APG, Tabs Pattern. https://www.w3.org/WAI/ARIA/apg/patterns/tabs/
   (cited from memory of the pattern's scope; not re-read for this change, so
   unverified)
+- S17. WCAG 2.2, Understanding 2.2.2 Pause, Stop, Hide, Level A.
+  https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html
 
 Unverified:
 

@@ -33,7 +33,7 @@ log = logging.getLogger("daemonsight.hub")
 # firewall or a UniFi controller), docker.* (an Unraid server's Docker reader), crowdsec.* (bans on a firewall's CrowdSec) and outside.*
 # (what Shodan's InternetDB says the internet sees). access.* (SSH keys, SSH settings and root rights, access.py) needs the hub's memory.
 # The last four are hostchecks.py's: one needs the forwards of the firewalls, and only the hub's own findings carry steps.
-HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "dns.", "logs.", "access.",
+HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "dns.", "logs.", "traffic.", "access.",
              "expose.root_service", "expose.forward_hides", "pkg.auto_uncovered", "log.")
 # The package list is not a snapshot source: see InventoryIn. Nor is the container images' package lists: see DockerImagesIn.
 INVENTORY = "inventory"

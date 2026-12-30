@@ -9,55 +9,18 @@
 {% for p in s.problems %}<div class="alert alert-danger" role="alert">{{ p }}</div>{% endfor %}
 {% include "partials/new_senders.html" %}
 
-<section class="card mb-4" id="lines" aria-labelledby="lines-title">
-  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="lines-title">Lines{{ info_button("lines-info", "How search works") }}</h2>
-    {{ info_panel("lines-info", "How search works", "Search finds lines that hold the text exactly as typed, upper or lower case. The start of the last word is enough: weath finds weather. The middle of a word is not found. Choose a line's time to see what every system logged in the five minutes before and after it.") }}</div>
-  <div class="card-body">
-    <form method="get" action="/logs" class="ds-logform" role="search">
-      <div class="ds-logform-q"><label class="form-label" for="log-q">Text</label><input type="search" class="form-control" id="log-q" name="q" value="{{ r.f.q }}" maxlength="200" autocomplete="off" spellcheck="false"></div>
-      <div><label class="form-label" for="log-from">System</label><select class="form-select" id="log-from" name="from"><option value="">All systems</option>{% for n in r.sources %}<option{% if n == r.f['from'] %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="log-kind">Kind</label><select class="form-select" id="log-kind" name="kind"><option value="">Any kind</option>{% for k, t in KINDS.items() %}<option value="{{ k }}"{% if k == r.f.kind %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="log-level">Level</label><select class="form-select" id="log-level" name="level">{% for k, t in LEVELS.items() %}<option value="{{ k }}"{% if k == r.f.level %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="log-period">Period</label><select class="form-select" id="log-period" name="period">{% for k, t in PERIODS.items() %}<option value="{{ k }}"{% if k == r.f.period %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
-      <div class="ds-logform-go"><button class="btn btn-primary w-100" type="submit">Search</button></div>
-    </form>
-  </div>
-  {% if r.at %}<div class="card-body border-top py-2">Every system around <time datetime="{{ r.at }}">{{ r.at }}</time>. <a href="/logs">Back to all lines</a></div>{% endif %}
-  {% if r.rows %}
-  <div class="table-responsive">
-    <table class="table table-sm card-table ds-loglines">
-      <thead><tr><th>Time</th><th>System</th><th>Program</th><th>Message</th></tr></thead>
-      <tbody>
-        {% for x in r.rows %}
-        <tr{% if x.here %} class="ds-logline-here"{% endif %}>
-          <td class="text-nowrap" data-label="Time"><a href="{{ x.near }}" class="text-reset" title="What every system logged around this time"><time datetime="{{ x.iso }}" data-ds-local>{{ x.utc }} UTC</time></a></td>
-          <td data-label="System">{{ x.who }}</td>
-          <td data-label="Program">{{ x.app }}</td>
-          <td class="font-monospace small" data-label="Message">{% if x.level.badge %}<span class="badge {{ x.level.badge }}">{{ x.level.text }}</span> {% endif %}{{ x.msg }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% elif not r.timed_out %}
-  <div class="card-body text-secondary border-top">No lines match{% if r.f.period != 'all' and not r.at %} in this period{% endif %}.</div>
-  {% endif %}
-  {% if r.errors %}<div class="card-body border-top py-2"><strong>These results are not complete.</strong> The log file{{ 's' if r.errors|length != 1 }} of {{ r.errors[:5]|join(', ') }} can't be read.</div>{% endif %}
-  {% if r.timed_out %}<div class="card-body border-top py-2"><strong>These results are not complete.</strong> The search stopped after three seconds, at {{ r.reached }}. {% if r.more %}<a href="{{ r.more }}">Keep looking further back</a>{% else %}Choose a system, a kind or a shorter period.{% endif %}</div>{% endif %}
-  {% if r.older or r.paged %}<div class="card-footer d-flex gap-2">{% if r.paged %}<a class="btn" href="/logs?q={{ r.f.q|urlencode }}&amp;from={{ r.f['from']|urlencode }}&amp;kind={{ r.f.kind }}&amp;level={{ r.f.level }}&amp;period={{ r.f.period }}#lines">Newest</a>{% endif %}{% if r.older %}<a class="btn ms-auto" href="{{ r.older }}">Older lines</a>{% endif %}</div>{% endif %}
-</section>
-
-<section class="card mb-4" id="senders" aria-labelledby="senders-title">
-  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="senders-title">Who sends{{ info_button("senders-info", "Adding a sender") }}</h2>
-    {{ info_panel("senders-info", "Adding a sender", "Logs are managed on each system's own page: choose Manage. It lists the steps for making the system send. A system that sends before you have chosen to keep its logs shows up at the top of this page, and nothing of it is kept until you do. A Linux host with a collector sends its journal over its upload connection, so it needs no syslog.") }}</div>
+<section class="card mb-4" id="sources" aria-labelledby="sources-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="sources-title">Sources{{ info_button("sources-info", "Adding a source") }}</h2>
+    {{ info_panel("sources-info", "Adding a source", "Logs are managed on each system's own page: choose Manage. It lists the steps for making the system send. A system that sends before you have chosen to keep its logs shows up above this list, and nothing of it is kept until you do. A Linux host with a collector sends its journal over its upload connection, so it needs no syslog.") }}</div>
   {% if senders %}
   <div class="table-responsive">
     <table class="table table-vcenter card-table">
-      <thead><tr><th>System</th><th>From</th><th class="text-end">Lines</th><th>Last line</th><th>State</th><th>Manage</th></tr></thead>
+      <thead><tr><th>System</th><th>Type</th><th>From</th><th class="text-end">Lines</th><th>Last line</th><th>State</th><th>Manage</th></tr></thead>
       <tbody>
         {% for x in senders %}
         <tr>
           <td data-label="System"><strong>{{ x.who }}</strong>{% if x.calls %}<div class="text-secondary small">Calls itself {{ x.calls }}</div>{% endif %}</td>
+          <td data-label="Type">{{ x.type }}</td>
           <td class="font-monospace small" data-label="From">{{ x.address }}</td>
           <td class="text-end" data-label="Lines">{{ x.lines }}</td>
           <td data-label="Last line">{{ x.seen }}</td>
@@ -82,6 +45,72 @@
     <ul class="text-secondary small mb-0 ps-3">{% for n, t in s.drops %}<li>{{ n }} {{ t }}</li>{% endfor %}</ul>{% endif %}
   </div>
 </section>
+
+<section class="card mb-4" id="lines" aria-labelledby="lines-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="lines-title">Lines{{ info_button("lines-info", "How search works") }}</h2>
+    {{ info_panel("lines-info", "How search works", "Search finds lines that hold the text exactly as typed, upper or lower case. The start of the last word is enough: weath finds weather. The middle of a word is not found. Choose a line's time to see what every system logged in the five minutes before and after it. Lines the hub understands are put into words. Raw shows a line as it came. The list refreshes by itself and waits while you scroll, open a raw line or select text.") }}  <div class="card-actions d-flex flex-wrap align-items-center gap-2">
+      {% if r.live %}<span class="text-secondary small" id="log-state" role="status" hidden></span><button type="button" class="btn btn-sm" id="log-pause" aria-pressed="false" hidden>Pause</button>{% endif %}
+      <a class="btn btn-sm" href="{{ r.toggle }}">{{ 'Show in words' if r.raw else 'Show raw lines' }}</a>
+    </div>
+  </div>
+  <div class="card-body">
+    <form method="get" action="/logs#lines" class="ds-logform" role="search">{% if r.raw %}<input type="hidden" name="raw" value="1">{% endif %}
+      <div class="ds-logform-q"><label class="form-label" for="log-q">Text</label><input type="search" class="form-control" id="log-q" name="q" value="{{ r.f.q }}" maxlength="200" autocomplete="off" spellcheck="false"></div>
+      <div><label class="form-label" for="log-from">System</label><select class="form-select" id="log-from" name="from"><option value="">All systems</option>{% for n in r.sources %}<option{% if n == r.f['from'] %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="log-kind">Kind</label><select class="form-select" id="log-kind" name="kind"><option value="">Any kind</option>{% for k, t in KINDS.items() %}<option value="{{ k }}"{% if k == r.f.kind %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="log-level">Level</label><select class="form-select" id="log-level" name="level">{% for k, t in LEVELS.items() %}<option value="{{ k }}"{% if k == r.f.level %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="log-period">Period</label><select class="form-select" id="log-period" name="period">{% for k, t in PERIODS.items() %}<option value="{{ k }}"{% if k == r.f.period %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
+      <div class="ds-logform-go"><button class="btn btn-primary w-100" type="submit">Search</button></div>
+    </form>
+  </div>
+  {% include "partials/log_lines.html" %}
+</section>
+
+{% if w.firewall or w.bursts %}
+<section class="card mb-4" id="stopped" aria-labelledby="stopped-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="stopped-title">Suspicious devices{{ info_button("stopped-info", "What counts as suspicious") }}</h2>
+    {{ info_panel("stopped-info", "What counts as suspicious", "A device on your network that tried to reach an address on CrowdSec's list and was blocked by the firewall. One try is a Medium finding, three or more to one address is High. Also a device that failed to sign in ten times in ten minutes, or on three systems. Traffic between two devices on the same network does not pass the firewall, so a port scan between them can't be seen here.") }}</div>
+  <div class="card-body">
+    {% if w.error %}<strong>The last check failed:</strong> {{ w.error }}
+    {% elif not w.checked %}Not checked yet.
+    {% elif not w.blocked and not w.bursts %}None in the last 30 days.
+    {% else %}{{ w.blocked_total }} blocked address{{ 'es' if w.blocked_total != 1 }}, {{ w.bursts|length }} device{{ 's' if w.bursts|length != 1 }} with many failed sign-ins, in the last 30 days.{% endif %}
+    {% if w.firewall and not w.rules %}<p class="text-secondary small mt-2 mb-0">The firewall has no rule that blocks connections to CrowdSec's list, so only sign-ins are checked.</p>
+    {% elif w.unlogged %}<p class="text-secondary small mt-2 mb-0">The firewall's rule for CrowdSec's list does not log, so only sign-ins are checked. Turn on Log for that rule.</p>
+    {% elif w.unnamed %}<p class="text-secondary small mt-2 mb-0">The firewall's log can't say which device was blocked. {{ w.lan_rule }}</p>{% endif %}
+  </div>
+  {% if w.blocked %}
+  <div class="table-responsive"><table class="table card-table">
+    <thead><tr><th>Device</th><th>Blocked address</th><th>Port</th><th class="text-end">Tries</th><th>Last</th></tr></thead>
+    <tbody>{% for x in w.blocked %}<tr><td class="font-monospace" data-label="Device">{{ x.device }}</td><td class="font-monospace" data-label="Blocked address">{{ x.dest }}</td><td data-label="Port">{{ x.ports or '–' }}</td><td class="text-end" data-label="Tries">{{ x.tries }}</td><td data-label="Last">{{ x.seen }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if w.bursts %}
+  <div class="table-responsive"><table class="table card-table">
+    <thead><tr><th>Device</th><th>Failed sign-ins on</th><th class="text-end">In ten minutes</th><th>Last</th></tr></thead>
+    <tbody>{% for x in w.bursts %}<tr><td class="font-monospace" data-label="Device">{{ x.device }}</td><td data-label="Failed sign-ins on">{{ x.systems }}</td><td class="text-end" data-label="In ten minutes">{{ x.tries }}</td><td data-label="Last">{{ x.seen }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if w.crowdsec %}
+<section class="card mb-4" id="attacks" aria-labelledby="attacks-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="attacks-title">Attacks CrowdSec stopped{{ info_button("attacks-info", "Where this comes from") }}</h2>
+    {{ info_panel("attacks-info", "Where this comes from", "Each ban CrowdSec on the firewall made from what it saw itself, written down by the hub every two minutes. The community list is not counted. CrowdSec keeps its own history for about a week. The hub keeps this as long as the logs. A ban sends no alert: it means the attack was stopped.") }}</div>
+  <div class="card-body">{% if w.any %}{{ w.attacks }} ban{{ 's' if w.attacks != '1' }} in the last 30 days, the first {{ w.since }}.{% else %}No bans since the hub started to write them down.{% endif %}</div>
+  {% if w.any %}
+  <div class="table-responsive"><table class="table card-table">
+    <thead><tr><th>Type</th><th class="text-end">Bans</th><th class="text-end">Addresses</th><th>Last</th></tr></thead>
+    <tbody>{% for t in w.types %}<tr><td data-label="Type">{{ t.name }}</td><td class="text-end" data-label="Bans">{{ t.n }}</td><td class="text-end" data-label="Addresses">{{ t.addresses }}</td><td data-label="Last">{{ t.seen }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="table-responsive border-top"><table class="table card-table">
+    <thead><tr><th>Most banned address</th><th>Types</th><th class="text-end">Bans</th><th>Last</th></tr></thead>
+    <tbody>{% for a in w.attackers %}<tr><td class="font-monospace" data-label="Address">{{ a.address }}</td><td data-label="Types">{{ a.types }}</td><td class="text-end" data-label="Bans">{{ a.n }}</td><td data-label="Last">{{ a.seen }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card mb-4" id="dns" aria-labelledby="dns-title">
   <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="dns-title">Known-bad lookups{{ info_button("dns-info", "How lookups are checked") }}</h2>

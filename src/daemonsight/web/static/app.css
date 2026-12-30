@@ -478,6 +478,13 @@ textarea.ds-set-input { max-width: 28rem; }
 }
 .ds-loglines td { vertical-align: top; }
 .ds-loglines td:last-child { overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The lines scroll in a box of their own, with the column names in view, so the page stays where it is when they refresh. */
+.ds-logbox { max-height: 70vh; overflow: auto; overscroll-behavior: auto; }
+.ds-logbox thead th { position: sticky; top: 0; z-index: 1; background: var(--tblr-bg-surface-secondary, var(--tblr-bg-surface)); }
+.ds-raw { display: inline; margin-left: .5rem; }
+.ds-raw > summary { display: inline-block; cursor: pointer; font-size: .75rem; color: var(--tblr-secondary); text-decoration: underline; list-style: none; }
+.ds-raw > summary::-webkit-details-marker { display: none; }
+.ds-raw[open] > code { display: block; margin-top: .25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ds-logline-here { background: var(--tblr-active-bg); }
 .ds-addr { max-width: 22rem; }
 @media (max-width: 767.98px) {

@@ -23,15 +23,30 @@ def add_log_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fl
     @app.get("/logs", response_class=HTMLResponse)
     async def logs_page(request: Request):
         require_login(request)
-        now, q = time.time(), dict(request.query_params)
-        st = await asyncio.to_thread(log_views.state, app, cfg)
-        async with searching:
-            found = await asyncio.to_thread(_search, q, st, now)
+        now = time.time()
+        st, found = await _find(request, now)
         return render(request, "logs.html", {
             "page": "logs", "v": {"host": None, "no_filter": True}, "r": found, "new_senders": log_views.new_senders(app, cfg, conn),
-            "senders": log_views.sender_rows(cfg, conn, st, now), "s": log_views.summary(cfg, st), "dns": await asyncio.to_thread(log_views.dns, cfg),
+            "senders": log_views.sender_rows(cfg, conn, st, now), "s": log_views.summary(cfg, st), "dns": await asyncio.to_thread(log_views.dns, cfg), "w": log_views.watch(cfg, conn, st),
             "ignored": [{"address": a, "seen": log_views._views().fmt_ago(t, now)} for a, t in sorted(senders.load(conn)["ignored"].items())],
             "PERIODS": log_views.PERIODS, "LEVELS": log_views.LEVELS, "KINDS": log_views.KINDS})
+
+    @app.get("/logs/lines", response_class=HTMLResponse)
+    async def lines_only(request: Request):
+        """The table by itself, for the page to refresh."""
+        require_login(request)
+        _st, found = await _find(request, time.time())
+        return render(request, "partials/log_lines.html", {"r": found})
+
+    async def _find(request, now):
+        st = await asyncio.to_thread(log_views.state, app, cfg)
+        async with searching:
+            start = time.monotonic()
+            found = await asyncio.to_thread(_search, dict(request.query_params), st, now)
+            took = time.monotonic() - start
+        # A search that costs a lot is repeated less often, so an open page does not keep the disk busy.
+        found["every"] = 5 if took < 0.5 else 30
+        return st, found
 
     def _search(q, st, now):
         from .. import db

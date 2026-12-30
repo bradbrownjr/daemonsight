@@ -192,7 +192,7 @@ def test_parse_wireguard_cuts_keys_and_shows_an_instance_with_no_peer(data):
 def test_parse_rules_counts_generated_ones_and_legacy_ones(data):
     r = data["rules"]
     assert len(r["rules"]) == 4 and r["automatic"] == 2 and r["legacy"] == 1
-    assert "Default deny" not in repr(r)
+    assert "Default deny" not in repr(r["rules"]) and "Default deny" in r["names"].values()      # its name is for the log
 
 
 def test_parse_nat_resolves_alias_targets_and_ports(data):
