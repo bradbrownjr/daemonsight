@@ -76,6 +76,7 @@ capabilities each source needs is listed under "To verify".
 | fail2ban | The server's control socket (`/var/run/fail2ban/fail2ban.sock`): `status`, `status <jail>`, `get <jail> logpath / journalmatch / bantime / findtime / maxretry / ignoreip / actions`, `get <jail> banip --with-time` | 60 s | Pickled Python values framed by `<F2B_END_COMMAND>`, read with an unpickler that accepts builtins only. See "Answered in phase 2". [5] |
 | Firewall | `iptables-save` and `ip6tables-save` when installed; `nft -j list ruleset` for native nft tables | 5 min | Input chains (default verdict, ports accepted, following jumps) and DNAT forwards. With iptables' nf_tables backend, nft shows extension matches such as multiport only as opaque `xt` expressions, so iptables-save is read for those tables. [6] |
 | Access | `sshd -T`, in general and with `-C user=...` for each account that can sign in; the files `AuthorizedKeysFile` names; `journalctl --grep "^Accepted "` for root's sshd processes; `cvtsudoers -e -f json /etc/sudoers`; `passwd -S -a` | 5 min | Kept of a key: fingerprint, type, comment, file and line, and which kinds of limits it has. Never an option's text or a password hash. |
+| Logs | The size and dates of the files under `/var/log` (not the journal) and of `/var/lib/docker/containers/*/*-json.log`; `/var/lib/logrotate/status` | 1 h | Files of 100 MB or more, by the space they take on disk. What a log holds is never read. |
 | Packages | `apt-get -s -o Debug::NoLocking=1 dist-upgrade` (a simulation: pending upgrades, with the archive each comes from, so security updates are known), `apt-mark showhold`, `dpkg-query` for installed `linux-image-*`, `/var/run/reboot-required(.pkgs)`, the mtime of `/var/lib/apt/lists/*InRelease`, `systemctl is-enabled apt-daily.timer`, and `needrestart -b -r l` if installed | 1 h | Never runs `apt update`; the host's apt timers do, and the lists' age is reported. The simulation needs no root and changes nothing. A kernel that no installed `linux-image` package matches (an LXC, a custom kernel) is "managed by the host" and raises nothing. needrestart's batch mode lists services using old libraries without restarting them. [12][13] |
 | Packages, Fedora | `dnf check-upgrade -C --json` and `--security --json` (exit 100 means updates; `-C` is cache-only), `rpm -q --qf` for installed versions, `dnf versionlock list`, `dnf needs-restarting -C --json` (exit 1 means reboot) and `-C -s` (services), `rpm -q kernel-core` against `uname -r`, the mtime of `/var/cache/libdnf5/*/repodata/repomd.xml`, `systemctl is-enabled dnf5-makecache.timer` | 1 h | Same data shape as apt, plus `backend: "dnf"`. The collector picks apt if `dpkg` and `apt-get` are on PATH, else dnf if `dnf` and `rpm` are, and needs dnf5 (dnf4 reports the source unavailable). A package is "security" when `check-upgrade --security` lists it. Never downloads or installs; with no cache, `check-upgrade -C` exits 1 with "Cache-only enabled but no cache" and the updates part reports that. `needs-restarting -C` also needs file lists in the cache; without them the reboot part falls back to `/run/reboot-required` (written by dnf5 as root) and the kernel check. No versionlock plugin means nothing is held. [15][16][17][18] |
 | Automatic updates, apt | `apt-config shell L APT::Periodic::Update-Package-Lists U APT::Periodic::Unattended-Upgrade`, `systemctl is-enabled apt-daily-upgrade.timer`, and whether `/usr/bin/unattended-upgrade` exists | 1 h (with Packages) | `auto_updates` in the packages snapshot. On when the program is installed, `Unattended-Upgrade` is not `0` and the timer isn't disabled. `apt.conf(5)`: the `APT::Periodic` options are days between runs, and `apt-daily-upgrade.timer` is what runs `unattended-upgrade`. [19][20] |
@@ -102,6 +103,8 @@ DaemonSight knows when it first appeared and when it cleared.
 | `expose.unexpected` | A listener on a public address is not in the host's expected list | Critical if the firewall lets it through, else Medium |
 | `expose.docker_bypass` | A Docker port is published on 0.0.0.0 or :: | Critical |
 | `expose.forward_all` | A DNAT rule forwards more than 1000 ports (for example "all except 22, 80, 443") to another host | High |
+| `expose.root_service` | A service set up on this host runs as root and the internet can reach its port (see "Checks of what a host reports") | High |
+| `expose.forward_hides` | A DNAT rule on the host sends a port to another machine while a service on the host listens on it | Low |
 | `firewall.default_accept` | A host with a public address has no input chain that drops by default, per IPv4 and IPv6 | Medium |
 | `firewall.duplicate_rules` | The same rule appears more than once (a script adding rules on every run) | Low |
 | `route.upstream_down` | A Caddy upstream's dial address has no listener | Medium |
@@ -128,6 +131,10 @@ DaemonSight knows when it first appeared and when it cleared.
 | `pkg.restart` | needrestart lists services using old libraries | Low |
 | `pkg.lists_stale` | The package lists are over 3 days old (age is the newest list file, which apt dates by the repository's publish time). Names an unset `APT::Periodic::Update-Package-Lists`, the usual cause when apt-daily.timer runs but does nothing. When `pkg.auto_updates_off` also fires it points there for the fix instead of repeating it | Low |
 | `pkg.repo_stuck` | An apt repository's signing key has expired, or apt last refreshed it over 3 days before the others (see "Repositories that stop updating"). Names the installed packages that come from it. One finding per repository and suite | Medium |
+| `pkg.auto_uncovered` | Automatic updates are on, and installed packages come from repositories unattended-upgrades isn't told to use. One finding per host | Low |
+| `log.unrotated` | A log over 500 MB, written to in the last 7 days, that hasn't been rotated for 40 days | Low |
+| `log.unread` | Part of the log folders could not be read | Low |
+| `host.checks` | The hub's checks of a host's data failed | Low |
 | `pkg.auto_updates_off` | Nothing installs updates on its own: apt, unattended-upgrades missing, switched off (`Unattended-Upgrade` is `0` or unset) or its `apt-daily-upgrade.timer` disabled; Fedora, `dnf5-plugin-automatic` missing, its timer not enabled, or `apply_updates` off. Not raised for `role = "workstation"` (desktops update through the software centre) or when the collector couldn't read the settings | Low |
 | `cve.package` | One per source package on the hub: a CVE an update fixes, or one on CISA's KEV list that has no fix yet. The severity is the worst of its CVEs by CISA BOD 26-04's Table 1 (see "Prioritisation"): 3 days is Critical, 14 days High, 60 days Medium, "fix on system upgrade" Low. Unfixed CVEs that aren't on KEV make no finding. | Critical, High, Medium or Low |
 | `github.alert`, `github.token`, `github.token_expiry`, `github.repo`, `github.unlisted` | A repository's vulnerable packages, a refused token, one that expires soon, a repository that can't be read, repositories not on the list (see "GitHub: Dependabot alerts") | Critical to Low; High; High; Medium; Medium |
@@ -245,6 +252,10 @@ the card for its step; with no `fix` it is listed as a decision.
 | `expose.unexpected` | None | none | Port, protocol, process name and severity. |
 | `expose.docker_bypass` | None | none | Port, protocol and container name. |
 | `expose.forward_all` | None | none | Family, protocol, destination, port list and, with an upstream policy, the ports it lets in. |
+| `expose.root_service` | None | none | Service name and ports. |
+| `expose.forward_hides` | None | none | Port, protocol, service and destination. |
+| `pkg.auto_uncovered` | None (the lines to add are on the Packages page) | none | The set of repositories. |
+| `log.unrotated` | Install logrotate, when it is missing | none | The path, or the container's name. |
 | `jail.uncovered` | None | none | Service name and port. |
 | `ban.home` | The unban command | none | The service, and the jail or the scenario and origin. |
 | `ban.home_unlisted` | CrowdSec: the allowlist commands. fail2ban: none, it is a file to edit | none | The jails without it, or the addresses on no allowlist. |
@@ -2528,6 +2539,29 @@ set), SSH servers other than OpenSSH, and commands added to an account that alre
 
 Tested against OpenSSH 10.0 and sudo 1.9.16; `cvtsudoers` 1.9.13 gives the same JSON. Not verified: a live read as root, and Fedora.
 
+### Checks of what a host reports (built)
+
+`hostchecks.py`, run on the hub when a host sends new data. Each check stays quiet where the usual answer is "that's meant to be".
+
+- **Services running as root.** Only services set up on the host: a unit under `/etc/systemd/system`, or something started by cron, at or by hand. A
+  program from a package decides itself what needs root (sshd, tailscaled). A program that opens the port as root and serves it from
+  processes of another account (nginx) isn't reported, nor is root inside a container. The internet reaches it by a public address, past the host's and
+  the provider's firewall, or by a forward of an OPNsense firewall the hub reads. A port listed in `expected_public` is still reported: that
+  list says it may be public, not that it may be root's.
+- **Forwards that hide a service.** The host's DNAT rules are compared with its listeners on the interface the rule is for. A rule with a condition other than
+  the interface or the host's own address is skipped. A rule for over 1,000 ports is compared with TCP services only, because
+  most of what listens on UDP there is a client waiting for replies. DHCP clients, multicast DNS (RFC 6762) and LLMNR (RFC 4795) don't leave the local network. Ports a container publishes are
+  left out.
+- **Packages automatic updates leave out.** unattended-upgrades installs only from repositories that match `Allowed-Origins` or
+  `Origins-Pattern`. The matching follows its code (`match_whitelist_string`, version 2.12): 91 combinations of repository and pattern gave the same answer as
+  that code. The Packages page shows the line that would add each repository. A package on `Package-Blacklist` isn't reported, and neither is one
+  installed from a file. Fedora isn't covered.
+- **Logs nothing rotates.** The date comes from logrotate's state file or from an older copy beside the log. logrotate 3.22 writes the day's date for a log it
+  sees for the first time without rotating it (tried on 2026-12-30), so the date means "not rotated since". Docker's json-file driver keeps
+  a container's output without a limit by default [112]. Only `/var/log` and Docker's default folder are looked at.
+
+Not verified: a live read as root of Docker's logs, and Fedora.
+
 ### CrowdSec bans on an OPNsense firewall
 
 Optional, per firewall. On 2026-11-19 the firewall's CrowdSec banned the firewall's own WAN address twice (scenario
@@ -3809,3 +3843,4 @@ The collector must stay light:
 109. GitHub REST API, "List repositories for the authenticated user", read 2026-12-29: https://docs.github.com/en/rest/repos/repos ; it needs the Metadata permission, read: https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens
 110. GitHub changelog, 2021-07-26, "Expiration options for personal access tokens" (the response header), read 2026-12-29: https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/
 111. Docker, "Linux post-installation steps" (the docker group and root-level privileges), read 2026-12-29: https://docs.docker.com/engine/install/linux-postinstall/
+112. Docker, "Configure logging drivers" ("By default, no log-rotation is performed"; existing containers keep the old setting) and "JSON File logging driver" (`max-size` "Defaults to -1 (unlimited)"), read 2026-12-30: https://docs.docker.com/engine/logging/configure/ ; https://docs.docker.com/engine/logging/drivers/json-file/

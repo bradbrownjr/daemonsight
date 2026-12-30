@@ -15,15 +15,19 @@ packages did not come from the distribution's own archive. Only reads; nothing h
   them to /dev/null unless APT::Periodic::Verbose is above 1.
 * **Where a package came from.** dpkg doesn't record it. The installed version is looked up in the lists. A version that is in none
   (superseded, or installed from a file) is the distribution's when its source is not newer than the newest the distribution has there.
+* **Left out by automatic updates.** unattended-upgrades installs only from the repositories its Allowed-Origins and Origins-Pattern settings
+  match. The matching here follows its own code (version 2.12).
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import fnmatch
 import glob
 import os
 import re
+import string
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
@@ -36,7 +40,7 @@ LISTS_DIR = "/var/lib/apt/lists"
 DPKG_STATUS = "/var/lib/dpkg/status"
 APT_HELPER = "/usr/lib/apt/apt-helper"
 TRUSTED = ("/etc/apt/trusted.gpg", "/etc/apt/trusted.gpg.d/*.gpg", "/etc/apt/trusted.gpg.d/*.asc")
-FIELDS = ("ORIGIN", "SUITE", "CODENAME", "REPO_URI", "FILENAME", "SIGNED_BY")       # SIGNED_BY last: a key written in the source file spans lines
+FIELDS = ("ORIGIN", "SUITE", "CODENAME", "REPO_URI", "FILENAME", "LABEL", "COMPONENT", "SIGNED_BY")       # SIGNED_BY last: a key written in the source file spans lines
 TARGETS = ["apt-get", "indextargets", "--format", "\t".join(f"$({f})" for f in FIELDS), "Created-By: Packages"]
 DPKG_FORMAT = "${db:Status-Abbrev}\t${Package}\t${Version}\t${source:Package}\t${source:Version}\t${Maintainer}\n"
 MAX_REPOS = 100
@@ -64,14 +68,20 @@ def repo_name(uri: str) -> str:
     return name[:120] or "local folder"
 
 
+def _bare(uri: str) -> str:
+    """The address without its user name and password."""
+    parts = urlsplit(uri)
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+
+
 def parse_targets(text: str) -> list[dict]:
-    """One dict per package list: origin, suite, codename, uri, file, signed_by ("" where the repository says nothing)."""
+    """One dict per package list: origin, suite, codename, uri, file, label, component, signed_by ("" where the repository says nothing)."""
     out: list[dict] = []
     for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) == len(FIELDS):
             vals = ["" if v == f"$({f})" else v for f, v in zip(FIELDS, parts)]
-            out.append(dict(zip(("origin", "suite", "codename", "uri", "file", "signed_by"), vals)))
+            out.append(dict(zip(("origin", "suite", "codename", "uri", "file", "label", "component", "signed_by"), vals)))
         elif out:
             out[-1]["signed_by"] += "\n" + line          # the next line of a key written in the source file
     return out
@@ -252,6 +262,79 @@ def classify(installed, lists, os_id: str) -> dict[tuple[str, str], tuple[str, s
     return out
 
 
+# --- what automatic updates leave out ---------------------------------------------------------------------------------------
+
+DISTRO_ID = {"debian": "Debian", "ubuntu": "Ubuntu", "raspbian": "Raspbian"}
+TOKENS = {"o": "origin", "origin": "origin", "l": "label", "label": "label", "a": "suite", "suite": "suite", "archive": "suite",
+          "c": "component", "component": "component", "n": "codename", "codename": "codename", "site": "site"}
+
+
+def parse_patterns(dump: str) -> tuple[list[str], list[str]]:
+    """(the repositories unattended-upgrades may install from, as Origins-Pattern strings; the packages it must leave alone) from
+    `apt-config dump`. An old "Allowed-Origins" entry, "Debian:stable" or "Debian stable", becomes "o=Debian,a=stable", as in
+    get_allowed_origins_legacy() of unattended-upgrades 2.12."""
+    patterns, blocked = [], []
+    for m in re.finditer(r'^Unattended-Upgrade::(Allowed-Origins|Origins-Pattern|Package-Blacklist)::[^ ]* "(.*)";$', dump, re.M):
+        kind, value = m[1], m[2]
+        if kind == "Package-Blacklist":
+            blocked.append(value)
+        elif kind == "Origins-Pattern":
+            patterns.append(value)
+        else:
+            parts = re.split(r"(?<!\\):", value) if re.search(r"(?<!\\):", value) else value.split()
+            if len(parts) == 2:
+                origin, suite = (re.sub(r"([^\\]),", r"\1\\,", p) for p in (parts[0].replace("\\:", ":"), parts[1]))
+                patterns.append(f"o={origin},a={suite}")
+    return [p for p in patterns if p.strip()], [b for b in blocked if b]
+
+
+def pattern_matches(pattern: str, target: dict, os_id: str, codename: str) -> bool:
+    """match_whitelist_string() of unattended-upgrades 2.12: every "what=value" must match, with shell wildcards."""
+    names = {"distro_id": DISTRO_ID.get(os_id, os_id.capitalize()), "distro_codename": codename}
+    have = {**target, "site": urlsplit(target["uri"]).hostname or ""}
+    for token in pattern.replace("\\,", "%2C").split(","):
+        what, sep, value = token.partition("=")
+        field = TOKENS.get(what.strip())
+        if not sep or field is None:
+            return False
+        if not fnmatch.fnmatch(have.get(field) or "", string.Template(value.strip().replace("%2C", ",")).safe_substitute(names)):
+            return False
+    return True
+
+
+def skipped(targets: list[dict], outside: dict, patterns: list[str], blocked: list[str], os_id: str, codename: str) -> list[dict]:
+    """The repositories that installed packages came from and unattended-upgrades doesn't install from: {"from", "packages",
+    "pattern"} each. `pattern` would add it. A package on its blacklist is left out: that was somebody's decision."""
+    by_label: dict[str, list[dict]] = {}
+    for t in targets:
+        if not is_own(t, os_id, codename):
+            by_label.setdefault(source_label(t, os_id)[0], []).append(t)
+
+    def is_blocked(name: str) -> bool:
+        for b in blocked:
+            try:
+                if re.match(b, name):
+                    return True
+            except re.error:
+                pass
+        return False
+    names: dict[str, set[str]] = {}
+    for (pkg, _ver), (label, kind) in outside.items():
+        if kind != "unknown" and label in by_label and not is_blocked(pkg):
+            names.setdefault(label, set()).add(pkg)
+    out = []
+    for label, pkgs in sorted(names.items()):
+        ts = by_label[label]
+        if any(pattern_matches(p, t, os_id, codename) for t in ts for p in patterns):
+            continue
+        t = ts[0]
+        site = urlsplit(t["uri"]).hostname or ""
+        safe = [f"{k}={v}" for k, v in (("origin", t["origin"]), ("codename", t["codename"] if "backports" in t["codename"] else ""), ("site", site))
+                if re.fullmatch(r"[\w./:-][\w./: -]*", v)]
+        out.append({"from": label, "packages": sorted(pkgs)[:MAX_NAMES], "count": len(pkgs), "pattern": ",".join(safe)[:200]})
+    return out[:MAX_REPOS]
+
+
 # --- both together ---------------------------------------------------------------------------------------------------------
 
 _cache: dict = {}
@@ -307,4 +390,4 @@ def scan(os_id: str | None, codename: str | None) -> dict:
         except (OSError, ValueError, subprocess.SubprocessError):
             pass            # no gpgv, or the file was just replaced: the change time alone still tells of most failures
         repos.append(row)
-    return {"repos": repos, "outside": _cache["outside"]}
+    return {"repos": repos, "outside": _cache["outside"], "targets": [{**t, "uri": _bare(t["uri"])} for t in targets]}

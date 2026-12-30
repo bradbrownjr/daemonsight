@@ -251,7 +251,14 @@ def collect_apt() -> dict:
 
     def repos():
         ident = distro.os_ident(read_os_release())
-        data["repos"] = apt_repos.scan(ident["os_id"], ident["version_codename"])["repos"]
+        got = apt_repos.scan(ident["os_id"], ident["version_codename"])
+        data["repos"] = got["repos"]
+        if data["auto_updates"]["on"] and got["outside"] is not None:
+            code, dump = run(["apt-config", "dump"])
+            if code != 0:
+                raise RuntimeError(f"apt-config exited {code}")
+            data["auto_updates"]["skips"] = apt_repos.skipped(got["targets"], got["outside"], *apt_repos.parse_patterns(dump),
+                                                              ident["os_id"] or "", ident["version_codename"] or "")
 
     def reboot():
         data["reboot"] = read_reboot()

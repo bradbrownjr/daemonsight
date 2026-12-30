@@ -122,6 +122,23 @@
     {% if v.auto.howto and not v.auto.workstation %}<p class="mt-3 mb-2">{{ v.auto.howto }}</p>{% if v.auto.howto_fix %}{{ fix_block(v.auto.howto_fix) }}{% endif %}{% endif %}
     {% if v.auto.workstation and not v.auto.on %}<p class="mt-3 mb-0 text-secondary">This host is a workstation, so this isn't raised as a finding. Desktops usually update through the software centre.</p>{% endif %}
   </div>
+  {% if v.auto.skips %}
+  <div class="card-body border-top py-2 text-secondary">These are left out, because {{ v.auto.tool }} isn't told to install from their repositories. To add one, put its line in <code>/etc/apt/apt.conf.d/52unattended-upgrades-local</code>.</div>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table">
+      <thead><tr><th>Left out</th><th>From</th><th>Line that adds it</th></tr></thead>
+      <tbody>
+        {% for s in v.auto.skips %}
+        <tr>
+          <td data-label="Left out"><strong>{{ s.packages|join(', ') }}</strong>{% if s.more %} and {{ s.more }} more{% endif %}</td>
+          <td class="small text-break" data-label="From">{{ s.from }}</td>
+          <td data-label="Line that adds it">{% if s.line %}<code class="small text-break">{{ s.line }}</code>{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
   {% endif %}
 </section>
 

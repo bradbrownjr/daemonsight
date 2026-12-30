@@ -191,6 +191,16 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   What is there on the first read isn't news.
 - **Unused keys.** A Low finding for a key that hasn't signed in for 90 days.
 
+## Easy to miss
+
+- **Your own services running as root.** High when the internet can reach one, because a flaw in it would hand over the whole host. Programs
+  from packages, such as sshd, aren't reported.
+- **A port forward that hides a service.** A rule can send a port to another machine while a service here waits on the same port and never
+  gets a connection.
+- **Packages that automatic updates leave out.** Caddy, Node.js, Docker and others come from their own repositories, which
+  unattended-upgrades doesn't install from until you tell it to. The Packages page shows the line to add for each.
+- **Logs that only grow.** A log over 500 MB that nothing has rotated for 40 days, containers' logs included.
+
 ## OPNsense and CrowdSec
 
 - **Read over its API.** The hub polls an OPNsense firewall with a dedicated
