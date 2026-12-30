@@ -478,10 +478,14 @@ secure_cookies = true
 Map port 8466 on a LAN address only. The page and the upload route share
 that port.
 
-To receive syslog, add `[logs]` with `enabled = true` and the senders in
-`allow` (for example `allow = ["192.0.2.10", "198.51.100.0/24"]`) to
-`/data/config.toml`. Publish `5514/udp` and `5514/tcp` on the trusted LAN and
-restart the hub. Syslog is unencrypted. An empty list accepts nobody.
+To receive syslog, add `[logs]` with `enabled = true` to `/data/config.toml`,
+publish `5514/udp` and `5514/tcp` on the trusted LAN and restart the hub.
+Syslog is unencrypted. Then choose whose logs to keep: open a system's page
+with Manage on the Hosts page. Its Logs card has the steps for making that
+system send. A device that sends before you chose shows up at the top of the
+Logs page, and nothing of it is stored until you choose "Keep its logs". To
+accept a whole network without asking, list it in the config instead, for
+example `allow = ["198.51.100.0/24"]`.
 The hub keeps 365 UTC days in `/data/logs` by default, outside its backups.
 
 A Linux host with a collector can send its systemd journal too. With `[logs]`

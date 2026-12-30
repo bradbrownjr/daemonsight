@@ -384,6 +384,51 @@ def seed_remotes(conn, cfg, workdir):
     return net
 
 
+def seed_logs(cfg, conn):
+    """Two hours of log lines from the sample systems, and one sender nobody has decided about."""
+    from collections import Counter
+    from contextlib import closing
+    from daemonsight.logs import journal, senders, store, syslog
+    now = time.time()
+    fw, nas = "192.168.1.1", "172.18.0.1"
+    senders.keep(conn, fw, "firewall", now)
+    senders.keep(conn, nas, "tower", now)
+    journal.switch(conn, "web-01", True)
+
+    def one(ago, address, host, app, msg, pri=14):
+        ts = now - ago
+        return syslog.parse(f"<{pri}>1 - {host} {app} 1 - - {msg}".encode(), address, ts)
+
+    lines = []
+    names = ("api.example.com", "time.example.net", "cdn.example.org", "mail.example.com")
+    for n in range(240):
+        lines.append(one(n * 31 + 4, fw, "router.example.lan", "unbound", f"[512:{n % 4}] info: 192.168.1.{20 + n % 9} {names[n % 4]}. A IN"))
+    for n in range(60):
+        lines.append(one(n * 97 + 9, fw, "router.example.lan", "filterlog", f"91,,,0,igb0,match,block,in,4,0x0,,52,{4100 + n},0,DF,6,tcp,60,198.51.100.{n + 3},192.0.2.1,{40000 + n},22,0,S"))
+        lines.append(one(n * 88 + 15, "host:web-01", "web-01", "shop", f"INFO order {7300 + n} saved"))
+    lines += [one(12, nas, "Tower", "kernel", "md: recovery thread: check P Q", 6), one(41, nas, "Tower", "emhttpd", "spinning down /dev/sdd"),
+              one(66, "host:web-01", "web-01", "sshd", "Accepted publickey for deploy from 192.168.1.23 port 51544 ssh2", 38),
+              one(75, "host:web-01", "web-01", "shop", "ERROR payment provider did not answer within 10 s, order 7299 is on hold", 11),
+              one(120, "host:web-01", "web-01", "sshd", "Failed password for invalid user admin from 203.0.113.9 port 40112 ssh2", 36)]
+    with closing(store.Store(cfg.logs_dir, 0)) as s:
+        s.write(store.Batch(sorted(lines, key=lambda x: x.received), Counter({(int(now) - 60, fw, "housekeeping"): 212})))
+    asking = [dict(address="192.168.1.40", name="nas2", apps=["smbd", "crond"], first=now - 1500, last=now - 3, count=312)]
+
+    class Receiver:
+        def refusals(self):
+            return [dict(x) for x in asking]
+
+    class Service:                         # the real one opens a port
+        receiver = Receiver()
+
+        def keep(self, _addresses):
+            pass
+
+        def state(self):
+            return {**store.state(cfg.logs_dir), "running": True, "start_error": None, "strangers": asking, "failing_since": None, "disk_full": False}
+    return Service()
+
+
 def build_hub(workdir: Path):
     import daemonsight.web.app as webapp
     from daemonsight import db, hub
@@ -393,6 +438,7 @@ def build_hub(workdir: Path):
     cfg = Config(host_id="hub", data_dir=str(workdir / "data"))
     cfg.hub.enabled = True
     cfg.cve.enabled = True
+    cfg.logs.enabled = True
     cfg.web.password_file = str(workdir / "pw")
     cfg.web.secret_file = str(workdir / "secret")
     cfg.web.listen = "127.0.0.1"
@@ -401,9 +447,12 @@ def build_hub(workdir: Path):
     conn = db.connect_writer(cfg.db_path)
     seed_collectors(conn)
     net = seed_remotes(conn, cfg, workdir)
+    logs = seed_logs(cfg, conn)
     conn.close()
     webapp.full_version = lambda: "0.1.0"
-    return webapp.create_app(cfg, remote_net=net)
+    app = webapp.create_app(cfg, remote_net=net)
+    app.state.logs = logs
+    return app
 
 
 def serve(app) -> tuple[str, "object"]:
@@ -483,6 +532,7 @@ def take(base: str, out: Path) -> None:
         shoot(page, base + "/h/tower/images", out / "unraid-images.png", limit=960)
         shoot(page, base + "/h/web-01/images", out / "collector-images.png", limit=960)
         shoot(page, base + "/h/github/alerts", out / "github-alerts.png", limit=960)
+        shoot(page, base + "/logs", out / "logs.png", limit=960)
         ctx.close()
 
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, **opts)

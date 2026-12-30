@@ -284,6 +284,14 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
 
 ## Navigation and UI
 
+- **Logs in one place.** The hub can receive syslog and take the journals of
+  hosts with a collector. The Logs page searches all of them by text, system,
+  kind, level and period, and shows what every system logged around one line.
+  Each system's page says whether its logs are kept and how to make it send
+  them. A device that starts sending is asked about once. Off until you switch
+  it on.
+- **Lookups of known-bad names.** The firewall's DNS log is compared with
+  public lists of malware domains and mining pools, on the hub.
 - **Section menus.** Each page with sections has a section menu in its tab. The
   Hosts menu lists every host, A to Z, with its status. On a phone, one menu
   button opens the whole list of pages.
@@ -306,6 +314,6 @@ DaemonSight checks one question: what is exposed or out of date, and what do I d
 | Main job | Health, load, availability | Log analysis, intrusion detection, compliance | Exposure, patching and change findings |
 | Needs an agent on every system | Often | Yes | A collector on Linux hosts only; none on Unraid, OPNsense or UniFi |
 | Cross-checks (a public port with no firewall rule or jail, a route with a dead upstream) | No | Not as one finding | Yes |
-| Logs and alerts | Yes | Yes | Alerts and digests to Ntfy, Slack, Discord and email; logs not yet (see [DESIGN.md](DESIGN.md#phases)) |
+| Logs and alerts | Yes | Yes | Alerts and digests to Ntfy, Slack, Discord and email; syslog and journals, with search |
 
-It does not scan networks, read logs yet, or act on a server: it never changes anything it reads.
+It does not scan networks or act on a server: it never changes anything it reads.

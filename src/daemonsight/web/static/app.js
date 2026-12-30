@@ -456,6 +456,14 @@
           (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]"))) e.preventDefault();
     });
     document.body.addEventListener("htmx:afterSettle", function () { applyAll(); });
+    // The server writes UTC. Show a log line's time as the reader's clock does, with the UTC time in the tooltip.
+    document.querySelectorAll("time[data-ds-local]").forEach(function (t) {
+      var d = new Date(t.getAttribute("datetime"));
+      if (isNaN(d)) return;
+      function two(n) { return (n < 10 ? "0" : "") + n; }
+      t.title = t.textContent;
+      t.textContent = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+    });
     initMenu();
     initAccount();
     initSectionMenus();

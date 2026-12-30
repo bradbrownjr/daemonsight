@@ -47,7 +47,7 @@ class JournalIn(BaseModel):
 # --- the switch ---------------------------------------------------------------------------------------------------------------
 
 def setting(conn, host: str) -> dict:
-    """{"on": bool} and what the host last said: at, stored_at, error, refused, why, limit_day."""
+    """{"on": bool} and what the host last said: since, at, stored_at, error, refused, why, limit_day."""
     try:
         got = json.loads(db.get_meta(conn, f"journal.{host}") or "{}")
     except ValueError:
@@ -64,7 +64,7 @@ def switch(conn, host: str, on: bool) -> bool:
     if bool(setting(conn, host).get("on")) == on:
         return False
     if on:
-        _save(conn, host, {"on": True})
+        _save(conn, host, {"on": True, "since": time.time()})
     else:
         forget(conn, host)
     return True

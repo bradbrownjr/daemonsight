@@ -27,7 +27,7 @@ from ..config import Config
 from ..logs import JOURNAL_TYPE, journal
 from ..remote.client import Net
 from ..notify import channels as notify_channels, schedule
-from . import access_views, github_views, image_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
+from . import access_views, github_views, image_views, log_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
 from .auth import PasswordStore, RateLimiter
 
 log = logging.getLogger("daemonsight.auth")
@@ -62,14 +62,17 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
         tasks = []
         receiver = None
         if hub_conn is not None:
-            from ..logs import threats
+            from ..logs import senders, threats
             if cfg.logs.enabled:
                 from ..logs.receiver import Service
                 receiver = Service(cfg)
+                receiver.keep(senders.load(hub_conn)["kept"])
                 await asyncio.to_thread(receiver.start)
                 _app.state.logs = receiver
                 tasks.append(asyncio.create_task(threats.loop(cfg, hub_conn)))
+                tasks.append(asyncio.create_task(senders.loop(cfg, hub_conn, receiver)))
             else:
+                senders.report(hub_conn, {}, time.time())
                 threats.clear_findings(hub_conn, time.time())
             # Every chore runs for the life of the hub and reads its settings again on each pass (a change on
             # the Settings page applies at the next one, with no restart). A chore that is switched off does
@@ -179,6 +182,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                 problem = f"{collector_upload.REJECTED_MESSAGE} (HTTP {bad['status']}, {views.fmt_ago(bad['at'])})"
         ctx = {"theme": theme(request), "theme_pref": theme_pref(request), "path": request.url.path, "base": "", "hub": cfg.hub.enabled,
                "upload_problem": problem,
+               "logs_on": cfg.hub.enabled and cfg.logs.enabled,
                "can_accept": cfg.hub.enabled, "flash": notice, "menu_hosts": menu_hosts,
                "page_sections": sections.for_host(host.get("kind") if hasattr(host, "get") else None), **ctx}
         return templates.TemplateResponse(request, name, ctx, status_code=status)
@@ -533,13 +537,16 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                                         reader=reader, net=net)
         from .host_routes import add_host_routes
         add_host_routes(app, cfg, hub_conn, render=render, require_login=require_login, flash=flash)
+        if cfg.logs.enabled:
+            from .log_routes import add_log_routes
+            add_log_routes(app, cfg, hub_conn, render=render, require_login=require_login, flash=flash)
 
         @app.get("/", response_class=HTMLResponse)
         async def hosts_page(request: Request):
             require_login(request)
             with reader() as conn:
                 ctx = views.hosts_list(conn, live(conn)) if conn else {"hosts": []}
-            return render(request, "hosts.html", {"page": "hosts", "v": ctx})
+            return render(request, "hosts.html", {"page": "hosts", "v": ctx, "new_senders": log_views.new_senders(app, cfg, hub_conn)})
 
         @app.get("/partials/hosts", response_class=HTMLResponse)
         async def hosts_partial(request: Request):

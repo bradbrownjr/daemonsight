@@ -19,7 +19,8 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from .. import db, hub
 from ..config import Config
-from . import views
+from ..logs import senders
+from . import log_views, views
 from ..remote import crowdsec, docker_storage, github, opnsense, poll, roles, store, unifi, unraid
 from ..remote.client import (Net, RemoteError, clean_fingerprint, fingerprint, fmt_fingerprint, normalize_url)
 
@@ -99,6 +100,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                     "ok": views.fmt_ago(row["last_ok"]) if row["last_ok"] else None,
                     "error": (row["last_error"] or "")[:300] if row["fails"] else None}
         return render(request, "remote_form.html", {"page": "remotes", "v": {"host": None}, "last": last,
+                                                    "logs": log_views.system_card(request.app, cfg, conn, row) if row is not None else None,
                                                     "crowdsec_result": None, **ctx}, status)
 
     def blank(existing=None) -> dict:
@@ -115,7 +117,8 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 "crowdsec_url": (existing["crowdsec_url"] or "") if existing else "", "pending_crowdsec": "",
                 "crowdsec_never": "\n".join(store.never_list(existing)) if existing else "",
                 "repos": "\n".join(r["repo"] for r in store.repos(existing)) if existing else "",
-                "crowdsec_key_saved": bool(existing and store.read_crowdsec_key(cfg.data_dir, existing["id"]))}
+                "crowdsec_key_saved": bool(existing and store.read_crowdsec_key(cfg.data_dir, existing["id"])),
+                "logs_on": False, "logs_from": ""}
 
     async def work(request: Request, form: dict, existing, action: str):
         """Check the form, look at the server, and (on Save) store it. Returns
@@ -134,6 +137,15 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             return ctx, None
         two = kind in store.TWO_PART
         form["kind"] = kind
+        # --- its syslog (a new system only; an existing one has a card of its own under the form)
+        logs_from = None
+        if existing is None and cfg.logs.enabled and kind != "github" and form["logs_on"]:
+            try:
+                typed_from = form["logs_from"] or senders.url_address(form["url"] if "://" in form["url"] else "https://" + form["url"])
+                logs_from = senders.clean_address(typed_from)
+                form["logs_from"] = logs_from
+            except ValueError as exc:
+                problems.append(f"Logs come from: {exc}")
         # --- GitHub: one fixed address with an ordinary certificate, read hourly, and a list of repositories instead
         gh = kind == "github"
         repos: list[str] = []
@@ -334,7 +346,10 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 log.info("System %s (%s) added from %s", form["name"], kind, client(request))
                 db.add_event(conn, db.HUB_HOST, time.time(), "setting", f"System added: {form['name']}",
                              detail=f"by {request.session.get('user') or 'admin'}; read over its {kind} API")
-                flash(request, f"Added {form['name']}. The first read happens within a few seconds.")
+                if logs_from:
+                    log_views.keep(request, cfg, conn, logs_from, form["name"])
+                flash(request, f"Added {form['name']}. The first read happens within a few seconds."
+                      + (f" Logs from {logs_from} are kept from now on." if logs_from else ""))
             else:
                 reader_arg = None if (reader_url is None and not existing["reader_url"]) else \
                     (reader_url, reader_token if reader_new else None)
@@ -357,7 +372,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
 
     def read_form(kind, name, url, key, tls, pin_confirm, trust, interval, pending_token, enabled, secret="",
                   reader_on="", reader_url="", reader_token="", pending_reader_token="", crowdsec_on="", crowdsec_url="",
-                  crowdsec_key="", crowdsec_never="", pending_crowdsec_key="", repos="") -> dict:
+                  crowdsec_key="", crowdsec_never="", pending_crowdsec_key="", repos="", logs_on="", logs_from="") -> dict:
         # "trust" is the button next to a fingerprint: it confirms exactly the fingerprint that was shown.
         return {"kind": kind[:20], "name": name.strip()[:80], "url": url.strip()[:300], "key": key[:300], "secret": secret[:300],
                 "tls": tls[:10], "pin_confirm": (trust or pin_confirm)[:120], "interval": interval[:8],
@@ -366,13 +381,21 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                 "pending_reader": pending_reader_token[:60], "crowdsec_on": crowdsec_on != "",
                 "crowdsec_url": crowdsec_url.strip()[:300], "crowdsec_key": crowdsec_key[:300],
                 "crowdsec_never": crowdsec_never[:4000], "pending_crowdsec": pending_crowdsec_key[:60],
-                "repos": repos[:8000]}
+                "repos": repos[:8000], "logs_on": logs_on != "", "logs_from": logs_from.strip()[:60]}
 
     @app.get("/remotes/new")
-    async def new_form(request: Request, kind: str = "unraid"):
+    async def new_form(request: Request, kind: str = "unraid", name: str = "", sender: str = ""):
+        """`name` and `sender` come from the Logs page, for an address that sends logs and is not a system yet."""
         require_login(request)
         f = blank()
         f["kind"] = kind if kind in store.KINDS else "unraid"
+        f["name"] = name if hub.HOST_RE.match(name) else ""
+        try:
+            f["logs_from"] = senders.clean_address(sender)
+            f["logs_on"] = True
+            f["url"] = f"https://[{f['logs_from']}]" if ":" in f["logs_from"] else f"https://{f['logs_from']}"
+        except ValueError:
+            pass
         return page(request, {"f": f, "existing": None, "problems": [], "result": None, "cert": None,
                               "KINDS": store.KINDS, "GUIDES": store.GUIDES, "reader_result": None})
 
@@ -384,7 +407,8 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
                        reader_on: str = Form(""), reader_url: str = Form(""), reader_token: str = Form(""),
                        pending_reader_token: str = Form("", alias="pending_reader"), crowdsec_on: str = Form(""),
                        crowdsec_url: str = Form(""), crowdsec_key: str = Form(""), crowdsec_never: str = Form(""),
-                       pending_crowdsec_key: str = Form("", alias="pending_crowdsec"), repos: str = Form("")):
+                       pending_crowdsec_key: str = Form("", alias="pending_crowdsec"), repos: str = Form(""),
+                       logs_on: str = Form(""), logs_from: str = Form("")):
         try:
             post_guard(request)
         except HTTPException as exc:
@@ -393,7 +417,7 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             raise
         form = read_form(kind, name, url, key, tls, pin_confirm, trust, interval, pending_token, "on", secret,
                          reader_on, reader_url, reader_token, pending_reader_token, crowdsec_on, crowdsec_url,
-                         crowdsec_key, crowdsec_never, pending_crowdsec_key, repos)
+                         crowdsec_key, crowdsec_never, pending_crowdsec_key, repos, logs_on, logs_from)
         ctx, redirect = await work(request, form, None, action)
         return redirect or page(request, ctx, 400 if ctx["problems"] else 200)
 
@@ -462,6 +486,8 @@ def add_remote_routes(app: FastAPI, cfg: Config, conn, *, render, require_login,
             flash(request, f"To remove {row['id']}, type its name to confirm.", error=True)
             return RedirectResponse(f"/remotes/{row['id']}/edit", status_code=303)
         store.remove(conn, cfg.data_dir, row["id"], purge=True)
+        if senders.forget_system(conn, row["id"]):
+            log_views.apply(request.app, conn)
         log.info("System %s removed from %s", remote_id, client(request))
         db.add_event(conn, db.HUB_HOST, time.time(), "setting", f"System removed: {row['id']}",
                      detail=f"by {request.session.get('user') or 'admin'}; its API key file and history are deleted")

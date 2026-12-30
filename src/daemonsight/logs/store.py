@@ -18,6 +18,9 @@ from .syslog import Line
 log = logging.getLogger("daemonsight.logs")
 DAY_FILE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})\.db")
 SEARCH_SECONDS = 3.0
+NEWEST = 20_000                 # lines of a day looked at one by one, newest first, before anything that collects every match
+COMMON = 2000                   # a word in more lines of a day than this is looked for among the newest first
+WORTH_A_LOOK = 4                # warning: these have an index of their own
 DAILY_LINES = 2_000_000          # of one host's journal
 
 # SQLite FTS5 sections 4.4.3, 4.5 and 4.6. The writer adds each batch to
@@ -27,6 +30,7 @@ CREATE TABLE IF NOT EXISTS line (
     id INTEGER PRIMARY KEY, ts REAL, received REAL, source TEXT, kind TEXT, severity INTEGER, app TEXT, msg TEXT
 );
 CREATE INDEX IF NOT EXISTS line_ts ON line(ts);
+CREATE INDEX IF NOT EXISTS line_severe ON line(ts, severity) WHERE severity <= 4;
 CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(msg, content='line', content_rowid='id', detail='none', columnsize=0);
 """
 
@@ -334,28 +338,90 @@ def state(dir: Path, now: float | None = None) -> dict:
     return result
 
 
-def _filters(text, since, until, sources, kinds, max_severity):
-    clauses = []
-    args = []
+class _Where:
+    """Conditions and their values, added together so they stay in step."""
+
+    def __init__(self):
+        self.clauses, self.args = [], []
+
+    def add(self, clause, *args):
+        self.clauses.append(clause)
+        self.args.extend(args)
+
+    def __str__(self):
+        return " AND ".join(self.clauses) or "1"
+
+
+def _filters(text, sources, kinds, max_severity):
+    """(what each line must satisfy, the condition for the word index, the same condition as a function of a message)"""
+    plain, indexed, check = _Where(), _Where(), None
     for field, values in (("source", sources), ("kind", kinds)):
         if values:
-            clauses.append(f"{field} IN ({','.join('?' for _ in values)})")
-            args.extend(values)
-    for clause, value in (("ts >= ?", since), ("ts < ?", until), ("severity <= ?", max_severity)):
-        if value is not None:
-            clauses.append(clause)
-            args.append(value)
+            plain.add(f"{field} IN ({','.join('?' for _ in values)})", *values)
+    if max_severity is not None:
+        plain.add("severity <= ?", max_severity)
     if text:
+        plain.add("instr(lower(msg), lower(?)) > 0", text)
         # SQLite FTS5 sections 3.1 and 4.6. No phrase positions. Intersect
         # quoted words, then check the literal text, including punctuation.
         words = re.findall(r"[^\W_]+", text)
         if words:
             # The last word may be the start of one ("weather" for weatherapi): FTS5 section 3.3, a prefix query.
-            clauses.append("id IN (SELECT rowid FROM words WHERE words MATCH ?)")
-            args.append(" AND ".join(f'"{word}"' for word in words) + ("*" if text[-1].isalnum() else ""))
-        clauses.append("instr(lower(msg), lower(?)) > 0")
-        args.append(text)
-    return clauses, args
+            indexed.add("id IN (SELECT rowid FROM words WHERE words MATCH ?)",
+                        " AND ".join(f'"{word}"' for word in words) + ("*" if text[-1].isalnum() else ""))
+            *whole, last = [w.lower() for w in words]
+            prefix = text[-1].isalnum()
+
+            def check(msg):
+                got = {w.lower() for w in re.findall(r"[^\W_]+", msg)}
+                return got.issuperset(whole) and (any(w.startswith(last) for w in got) if prefix else last in got)
+    return plain, indexed, check
+
+
+def _in_day(conn, when: _Where, plain: _Where, indexed: _Where, check, severe: bool, limit: int):
+    """The newest matching lines of one day file. Common matches are among the newest lines, and looking there first avoids
+    collecting every match of the day only to sort it. What is rare is then found through the word index or by reading the file
+    in its own order, which costs far less a line than going through the time index."""
+    order = "ORDER BY ts DESC, id DESC LIMIT ?"
+    same = ""
+    if check is not None:
+        # The same words as the index would find: "or" is not in "words".
+        conn.create_function("has_words", 1, check, deterministic=True)
+        same = " AND has_words(msg)"
+    if severe:
+        # Partial index (SQLite "Partial Indexes", section 3.1): the query has to repeat its condition as written.
+        return conn.execute(f"SELECT * FROM line INDEXED BY line_severe WHERE severity <= {WORTH_A_LOOK} AND {when} AND {plain}{same} {order}",
+                            (*when.args, *plain.args, limit)).fetchall()
+    if not plain.clauses:
+        return conn.execute(f"SELECT * FROM line WHERE {when} {order}", (*when.args, limit)).fetchall()
+    rare = indexed.clauses and conn.execute("SELECT count(*) FROM (SELECT rowid FROM words WHERE words MATCH ? LIMIT ?)",
+                                            (*indexed.args, COMMON + 1)).fetchone()[0] <= COMMON
+    rows = [] if rare else conn.execute(f"SELECT * FROM (SELECT * FROM line WHERE {when} {order}) WHERE {plain}{same} {order}",
+                                        (*when.args, NEWEST, *plain.args, limit)).fetchall()
+    if rare:
+        pass
+    elif len(rows) == limit or conn.execute(f"SELECT count(*) FROM (SELECT 1 FROM line WHERE {when} LIMIT ?)",
+                                          (*when.args, NEWEST + 1)).fetchone()[0] <= NEWEST:
+        return rows
+    how, first = ("", f"{indexed} AND ") if indexed.clauses else ("NOT INDEXED", "")
+    # The + keeps SQLite from walking the time index for the order, one lookup a line.
+    return conn.execute(f"SELECT * FROM line {how} WHERE {first}{plain} AND {when} ORDER BY +ts DESC, +id DESC LIMIT ?",
+                        (*indexed.args, *plain.args, *when.args, limit)).fetchall()
+
+
+def _with_lines(directory: Path, sources, kinds) -> set[str] | None:
+    """The days that have lines from these sources and of these kinds, or None when that isn't known."""
+    if not sources and not kinds:
+        return None
+    where = _Where()
+    for field, values in (("source", sources), ("kind", kinds)):
+        if values:
+            where.add(f"{field} IN ({','.join('?' for _ in values)})", *values)
+    try:
+        with closing(_reader(directory / "index.db")) as conn:
+            return {day(d * 86400) for (d,) in conn.execute(f"SELECT DISTINCT hour / 86400 FROM hourly WHERE {where}", where.args)}
+    except sqlite3.Error:
+        return None
 
 
 def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max_severity=None,
@@ -363,7 +429,8 @@ def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max
     """Search [since, until) by sender time. Pass the returned cursor as before.
     A timeout or unreadable day means results may be incomplete."""
     deadline = time.monotonic() + SEARCH_SECONDS
-    clauses, args = _filters(text.strip(), since, until, sources, kinds, max_severity)
+    plain, indexed, check = _filters(text.strip(), sources, kinds, max_severity)
+    present = _with_lines(Path(dir), sources, kinds)
     rows = []
     errors = []
     timed_out = False
@@ -390,21 +457,21 @@ def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max
             continue
         if (since is not None and start + 172800 <= since) or (len(rows) == limit and start + 172800 <= rows[-1]["ts"]):
             break
-        where, params = clauses.copy(), args.copy()
+        if present is not None and date not in present:
+            continue
+        when = _Where()
+        if since is not None:
+            when.add("ts >= ?", since)
+        if until is not None:
+            when.add("ts < ?", until)
         if before:
-            where.append("(ts, ?, id) < (?, ?, ?)")
-            params.extend((date, *before))
-        sql = "SELECT * FROM line"
-        if where:
-            sql += " WHERE " + " AND ".join(where)
+            when.add("ts <= ? AND (ts, ?, id) < (?, ?, ?)", before[0], date, *before)
         try:
             with closing(_reader(Path(dir) / f"{date}.db")) as conn:
                 conn.set_progress_handler(expired, 1000)
-                for row in conn.execute(sql + " ORDER BY ts DESC,id DESC LIMIT ?", (*params, limit)):
-                    rows.append(dict(row, day=date))
-                    if expired():
-                        timed_out = True
-                        break
+                severe = max_severity is not None and max_severity <= WORTH_A_LOOK and conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='line_severe'").fetchone() is not None
+                rows.extend(dict(row, day=date) for row in _in_day(conn, when, plain, indexed, check, severe, limit))
         except sqlite3.DatabaseError as exc:
             if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT or expired():
                 timed_out = True
@@ -415,4 +482,4 @@ def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max
         if timed_out:
             break
     cursor = key(rows[-1]) if len(rows) == limit else None
-    return dict(rows=rows, cursor=cursor, timed_out=timed_out, errors=errors, stopped_early=timed_out or bool(errors))
+    return dict(rows=rows, cursor=cursor, timed_out=timed_out, reached=date if timed_out else None, errors=errors, stopped_early=timed_out or bool(errors))

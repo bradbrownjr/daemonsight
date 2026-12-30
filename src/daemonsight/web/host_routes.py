@@ -80,9 +80,9 @@ def add_host_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, f
                                                  "problem": problem}, status)
 
     @app.get("/hosts/new")
-    async def new_form(request: Request):
+    async def new_form(request: Request, name: str = ""):
         require_login(request)
-        return add_form(request)
+        return add_form(request, name if hub.HOST_RE.match(name) else "")
 
     @app.post("/hosts/new")
     async def new_post(request: Request, name: str = Form("")):
