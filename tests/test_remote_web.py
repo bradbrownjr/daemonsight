@@ -480,7 +480,7 @@ def test_every_finding_link_points_at_a_row_that_exists(polled, hub_cfg):
 
 
 def test_other_hosts_pages_do_not_exist_for_unraid_and_vice_versa(polled, hub_cfg):
-    for page in ("exposure", "routes", "services", "packages", "fail2ban", "vulnerabilities"):
+    for page in ("exposure", "routes", "services", "packages", "fail2ban", "access", "vulnerabilities"):
         assert polled.get(f"/h/tower/{page}").status_code == 404, page
     assert polled.get("/h/tower/partials/logs/x").status_code == 404
     hub.add_host(conn_of(hub_cfg), "web1")

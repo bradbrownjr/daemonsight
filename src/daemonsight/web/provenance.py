@@ -30,6 +30,11 @@ SECTION_READ = {
             "socket, cscli decisions list and cscli bouncers list, and nft list tables",
     "home": "The home address from the hub, compared with fail2ban's bans and ignoreip, with cscli decisions list and cscli allowlists list, "
             "and with the CrowdSec bouncer's sets in nftables",
+    "access_ssh": "sshd -T, which prints the settings in effect after every included file, once in general and once for each account that can sign in "
+                  "(seen from an internet address), and passwd -S -a, which says whether an account has a password",
+    "access_keys": "The key files each account's AuthorizedKeysFile names. Last use comes from sshd's \"Accepted\" lines in the journal",
+    "access_root": "sudo's rules through cvtsudoers, with included files and groups worked out, plus members of the docker group and accounts with user ID 0. "
+                   "Rules kept in LDAP or SSSD aren't read",
     "firewall": "iptables-save and ip6tables-save, and nft -j list ruleset for native nft tables",
     "packages": "apt-get -s dist-upgrade (a simulation), apt-mark showhold, dpkg-query, /var/run/reboot-required and, if installed, needrestart -b -r l",
     "opnsense": "The OPNsense REST API, read by the hub with GET requests only (a dedicated user's API key)",
@@ -192,7 +197,7 @@ PACKAGES_READ_DNF = ("dnf check-upgrade -C --json (and --security), rpm -q, dnf 
 
 SECTION_TITLE = {
     "system": "System health", "systemd": "systemd services", "ports": "Listening sockets",
-    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "bans": "Bans", "home": "Home address", "firewall": "Firewall", "packages": "Packages",
+    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "bans": "Bans", "home": "Home address", "access_ssh": "SSH sign-in", "access_keys": "SSH keys", "access_root": "Who can act as root", "firewall": "Firewall", "packages": "Packages",
     "findings": "Findings", "events": "Recent changes", "cve": "Vulnerabilities",
 }
 
@@ -268,6 +273,17 @@ def section(source: str, cfg: Config, extra: dict | None = None) -> dict:
     elif source == "home":
         entries = [cmd("CrowdSec bans", "sudo cscli decisions list"), cmd("CrowdSec allowlists", "sudo cscli allowlists list"),
                    cmd("The bouncer's sets", "sudo nft -t list sets"), cmd("fail2ban's list, per jail", "sudo fail2ban-client get sshd ignoreip")]
+    elif source == "access_ssh":
+        entries = [cmd("Settings in effect", "sudo sshd -T | grep -iE 'password|kbd|rootlogin|authenticationmethods'"),
+                   cmd("The files that set them", "sudo grep -rniE 'password|kbd|rootlogin' /etc/ssh/sshd_config /etc/ssh/sshd_config.d"),
+                   cmd("Accounts with a password", "sudo passwd -S -a | awk '$2 ~ /^P/ {print $1}'")]
+    elif source == "access_keys":
+        entries = [cmd("Your own keys", "cat ~/.ssh/authorized_keys"),
+                   cmd("Fingerprints, one at a time", "while read -r k; do echo \"$k\" | ssh-keygen -lf -; done < ~/.ssh/authorized_keys"),
+                   cmd("Sign-ins", "sudo journalctl _COMM=sshd-session + _COMM=sshd --grep '^Accepted '")]
+    elif source == "access_root":
+        entries = [cmd("One account's rights", "sudo -l -U root"), cmd("Group members", "getent group sudo wheel docker"),
+                   cmd("Every rule", "sudo cvtsudoers -e -f sudoers /etc/sudoers")]
     elif source == "firewall":
         entries = [cmd("IPv4 rules", "sudo iptables-save"), cmd("IPv6 rules", "sudo ip6tables-save"),
                    cmd("nftables", "sudo nft list ruleset")]
@@ -517,13 +533,13 @@ def forward(f: dict) -> dict:
 
 
 PAGE_NAME = {"/": "Overview", "/exposure": "Exposure", "/routes": "Routes", "/services": "Services",
-             "/fail2ban": "Bans", "/packages": "Packages", "/vulnerabilities": "Vulnerabilities",
+             "/fail2ban": "Bans", "/access": "Access", "/packages": "Packages", "/vulnerabilities": "Vulnerabilities",
              "/disks": "Array & disks", "/containers": "Containers", "/docker": "Docker storage", "/images": "Container images", "/vms": "VMs", "/notifications": "Notifications",
              "/firewall": "Firewall", "/alerts": "Alerts", "/vpn": "VPN", "/network": "Gateways & interfaces", "/devices": "Devices", "/wifi": "Wi-Fi"}
 
 RULE_SOURCE = {"unraid": "unraid", "opnsense": "opnsense", "unifi": "unifi", "github": "github", "remote": "remote", "svc": "systemd", "ctr": "docker", "expose": "ports", "route": "caddy", "caddy": "caddy",
                "jail": "fail2ban", "firewall": "firewall", "pkg": "packages", "sys": "system", "os": "system", "collector": "events",
-               "cve": "cve", "outside": "outside", "ban": "home", "home": "home"}
+               "cve": "cve", "outside": "outside", "ban": "home", "home": "home", "access": "access_ssh"}
 
 
 def os_release() -> dict:
@@ -545,7 +561,8 @@ def finding(rule: str, link_href: str | None) -> dict:
         panel["entries"].insert(0, {"kind": "url", "label": "Rule", "text": f"{rule} in DESIGN.md",
                                     "href": "https://github.com/bradbrownjr/daemonsight/blob/main/docs/DESIGN.md#findings"})
         return panel
-    src = "bans" if rule in ("ban.stopped", "ban.no_bouncer") else RULE_SOURCE.get(rule.split(".", 1)[0], "findings")
+    src = "bans" if rule in ("ban.stopped", "ban.no_bouncer") else {"access.new_key": "access_keys", "access.unused_key": "access_keys", "access.new_root": "access_root"}.get(rule) \
+        or RULE_SOURCE.get(rule.split(".", 1)[0], "findings")
     entries = [{"kind": "url", "label": "Rule", "text": f"{rule} in DESIGN.md",
                 "href": "https://github.com/bradbrownjr/daemonsight/blob/main/docs/DESIGN.md#findings"}]
     if link_href:

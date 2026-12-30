@@ -75,6 +75,7 @@ capabilities each source needs is listed under "To verify".
 | Caddy | `GET /config/` for servers and routes, `GET /reverse_proxy/upstreams` for `address`, `num_requests`, `fails` | 60 s | Default `localhost:2019`; also supports a Unix socket, which Caddy recommends. On TCP the admin API checks the Host header (admin.go `checkHost`); on a Unix socket it doesn't. [4] |
 | fail2ban | The server's control socket (`/var/run/fail2ban/fail2ban.sock`): `status`, `status <jail>`, `get <jail> logpath / journalmatch / bantime / findtime / maxretry / ignoreip / actions`, `get <jail> banip --with-time` | 60 s | Pickled Python values framed by `<F2B_END_COMMAND>`, read with an unpickler that accepts builtins only. See "Answered in phase 2". [5] |
 | Firewall | `iptables-save` and `ip6tables-save` when installed; `nft -j list ruleset` for native nft tables | 5 min | Input chains (default verdict, ports accepted, following jumps) and DNAT forwards. With iptables' nf_tables backend, nft shows extension matches such as multiport only as opaque `xt` expressions, so iptables-save is read for those tables. [6] |
+| Access | `sshd -T`, in general and with `-C user=...` for each account that can sign in; the files `AuthorizedKeysFile` names; `journalctl --grep "^Accepted "` for root's sshd processes; `cvtsudoers -e -f json /etc/sudoers`; `passwd -S -a` | 5 min | Kept of a key: fingerprint, type, comment, file and line, and which kinds of limits it has. Never an option's text or a password hash. |
 | Packages | `apt-get -s -o Debug::NoLocking=1 dist-upgrade` (a simulation: pending upgrades, with the archive each comes from, so security updates are known), `apt-mark showhold`, `dpkg-query` for installed `linux-image-*`, `/var/run/reboot-required(.pkgs)`, the mtime of `/var/lib/apt/lists/*InRelease`, `systemctl is-enabled apt-daily.timer`, and `needrestart -b -r l` if installed | 1 h | Never runs `apt update`; the host's apt timers do, and the lists' age is reported. The simulation needs no root and changes nothing. A kernel that no installed `linux-image` package matches (an LXC, a custom kernel) is "managed by the host" and raises nothing. needrestart's batch mode lists services using old libraries without restarting them. [12][13] |
 | Packages, Fedora | `dnf check-upgrade -C --json` and `--security --json` (exit 100 means updates; `-C` is cache-only), `rpm -q --qf` for installed versions, `dnf versionlock list`, `dnf needs-restarting -C --json` (exit 1 means reboot) and `-C -s` (services), `rpm -q kernel-core` against `uname -r`, the mtime of `/var/cache/libdnf5/*/repodata/repomd.xml`, `systemctl is-enabled dnf5-makecache.timer` | 1 h | Same data shape as apt, plus `backend: "dnf"`. The collector picks apt if `dpkg` and `apt-get` are on PATH, else dnf if `dnf` and `rpm` are, and needs dnf5 (dnf4 reports the source unavailable). A package is "security" when `check-upgrade --security` lists it. Never downloads or installs; with no cache, `check-upgrade -C` exits 1 with "Cache-only enabled but no cache" and the updates part reports that. `needs-restarting -C` also needs file lists in the cache; without them the reboot part falls back to `/run/reboot-required` (written by dnf5 as root) and the kernel check. No versionlock plugin means nothing is held. [15][16][17][18] |
 | Automatic updates, apt | `apt-config shell L APT::Periodic::Update-Package-Lists U APT::Periodic::Unattended-Upgrade`, `systemctl is-enabled apt-daily-upgrade.timer`, and whether `/usr/bin/unattended-upgrade` exists | 1 h (with Packages) | `auto_updates` in the packages snapshot. On when the program is installed, `Unattended-Upgrade` is not `0` and the timer isn't disabled. `apt.conf(5)`: the `APT::Periodic` options are days between runs, and `apt-daily-upgrade.timer` is what runs `unattended-upgrade`. [19][20] |
@@ -112,6 +113,12 @@ DaemonSight knows when it first appeared and when it cleared.
 | `ban.stopped` | fail2ban, CrowdSec or CrowdSec's firewall bouncer is installed and has been down for 3 minutes. Not raised when `svc.failed` covers it | High; Medium if its service is disabled or masked |
 | `ban.no_bouncer` | CrowdSec runs and nothing has enforced its bans for 10 minutes: no bouncer, none that asked in an hour, or the firewall bouncer's nftables table is gone | High; Medium if only bouncers that aren't for a firewall went quiet |
 | `ban.unread` | CrowdSec could not be asked three times in a row | Low |
+| `access.ssh_password` | SSH accepts a password alone, for an account that has one, and something listens on its port | High when the internet can reach it, otherwise Low |
+| `access.ssh_root` | root can sign in over SSH with a password | High when the internet can reach it, otherwise Medium |
+| `access.new_key` | An SSH key that wasn't there at the last read, and that has no name | High when its account can act as root, otherwise Medium |
+| `access.new_root` | An account can do anything as root and couldn't before; or it got some commands with sudo | High; Low for some commands |
+| `access.unused_key` | A key hasn't signed in for 90 days, over at least 90 days of watching | Low |
+| `access.unread` | Part of the above could not be read | Low |
 | `home.lookup` | The hub could not look up a home name for an hour | Medium |
 | `home.dns_stale` | A home name has not matched the OPNsense firewall's public address for 30 minutes | Medium |
 | `home.cutoff_channel` | A channel meant for cut-off hosts is served from the home address | Medium |
@@ -243,6 +250,9 @@ the card for its step; with no `fix` it is listed as a decision.
 | `ban.home_unlisted` | CrowdSec: the allowlist commands. fail2ban: none, it is a file to edit | none | The jails without it, or the addresses on no allowlist. |
 | `ban.stopped` | `systemctl start`, or `enable --now` (after `unmask`) for a service that is turned off | none | Stopped, or turned off. |
 | `ban.no_bouncer` | Restart the firewall bouncer when its table is gone; list the bouncers when they went quiet | none | Which of the cases, and the quiet bouncers' names. |
+| `access.ssh_password`, `access.ssh_root` | A drop-in file read before the others, then `sshd -t` and a reload | none | Whether the internet can reach it. |
+| `access.new_key`, `access.unused_key` | Open the key file with `sudoedit` | none | The fingerprint. |
+| `access.new_root` | Leave the group, when it came through one | none | The group or rule; for some commands, the commands. |
 | `caddy.admin_tcp` | None | none | The admin address. |
 | `sys.disk` | None | none | Mount point and severity. 86% to 88% is no change; crossing into High is. |
 | `sys.memory` | None | none | Constant. |
@@ -473,7 +483,7 @@ a dark source for the same media query. Tabler ships both as built-in
 attributes (`data-bs-theme`, `data-bs-theme-base`, `data-bs-theme-primary`), so
 there is no custom CSS to maintain.
 
-Pages: Overview, Exposure, Caddy routes, Services and containers, Bans (fail2ban and CrowdSec), Packages, and on a hub Vulnerabilities.
+Pages: Overview, Exposure, Caddy routes, Services and containers, Bans (fail2ban and CrowdSec), Access (SSH, keys and sudo), Packages, and on a hub Vulnerabilities.
 On a hub, Hosts is the front page.
 
 Hosts page: a host with an open `pkg.reboot` finding shows a "Reboot needed"
@@ -2490,6 +2500,34 @@ Not verified: `cscli`'s JSON from a live install; bouncers other than the nftabl
 
 Read from source at CrowdSec v1.8.3 and from https://docs.crowdsec.net/u/bouncers/nginx on 2026-12-29. The bouncer list was checked against the output of a live CrowdSec 1.8.3. Not verified: a live stop of either service.
 
+### Who can get in (built)
+
+`collector/sources/access.py` (reader), `access.py` (rules and memory), `web/access_views.py` (page).
+
+- **Settings in effect.** `sshd -T` prints them after every `Include`. The first value sshd reads counts, so a file in `sshd_config.d` can
+  overrule the main one. With `-C user=...,addr=203.0.113.1` the `Match` blocks for that account and an outside address apply; a `Match`
+  for the local network isn't seen. A password counts as enough when `PasswordAuthentication` is on, or `KbdInteractiveAuthentication`
+  with PAM, unless `AuthenticationMethods` asks for a key too. `AllowUsers`, `DenyUsers` and the group versions are applied. An account
+  without a password (`passwd -S -a`) raises nothing.
+- **Reach.** The hub decides, with the host's own listeners and firewall and the forwards of the OPNsense firewalls it reads.
+- **Keys.** Each line of a key file is read by itself. `ssh-keygen -l` on a whole file prints the previous comment for a key that has none.
+- **Last use.** sshd logs the fingerprint of the key each sign-in used. The first read goes back 180 days, or less when that takes over 20
+  seconds. A certificate counts as a use of the key that signed it. With `LogLevel` below INFO, or MD5 fingerprints, last use is unknown
+  and no key is called unused.
+- **sudo.** `cvtsudoers` prints the rules with includes and aliases worked out. It skips an include it can't use, says so on stderr and exits
+  0, so any message there marks the list incomplete. A rule for a shell counts as everything, and an excluded command doesn't make a rule
+  limited: sudoers(5) says such rules are easily got around. Members of the `docker` group count as root [111].
+- **New or not.** `access_seen` holds what was seen. The first read of a host is taken as known. A key goes back to being new if it was
+  removed and returns. Naming a key (`key_names`, by fingerprint) makes it known on every host. After an incomplete read nothing is forgotten.
+- **Where the rules run.** On the hub, which has the history, the names and the forwards. A host without a hub runs them itself.
+- **Older hubs.** The upload reply lists the newer sources the hub takes (`takes`). A collector sends `access` only then, and stops after a
+  422, so moving a hub back a version doesn't block its hosts.
+
+Not covered: sudo rules in LDAP or SSSD, polkit, keys from `AuthorizedKeysCommand` or `TrustedUserCAKeys` (the page says when either is
+set), SSH servers other than OpenSSH, and commands added to an account that already had some with sudo.
+
+Tested against OpenSSH 10.0 and sudo 1.9.16; `cvtsudoers` 1.9.13 gives the same JSON. Not verified: a live read as root, and Fedora.
+
 ### CrowdSec bans on an OPNsense firewall
 
 Optional, per firewall. On 2026-11-19 the firewall's CrowdSec banned the firewall's own WAN address twice (scenario
@@ -3770,3 +3808,4 @@ The collector must stay light:
 108. GitHub, "About Dependabot alerts" ("Only advisories reviewed by GitHub trigger alerts"; "Dependabot doesn't scan archived repositories"), read 2026-12-29: https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts ; malware alerts: https://docs.github.com/en/code-security/concepts/supply-chain-security/malware-alerts
 109. GitHub REST API, "List repositories for the authenticated user", read 2026-12-29: https://docs.github.com/en/rest/repos/repos ; it needs the Metadata permission, read: https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens
 110. GitHub changelog, 2021-07-26, "Expiration options for personal access tokens" (the response header), read 2026-12-29: https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/
+111. Docker, "Linux post-installation steps" (the docker group and root-level privileges), read 2026-12-29: https://docs.docker.com/engine/install/linux-postinstall/

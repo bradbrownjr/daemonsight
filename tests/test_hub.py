@@ -105,7 +105,7 @@ def test_bad_tokens_are_rate_limited(hub_cfg, token):
 def test_sequence_numbers(hub_cfg, token):
     c = TestClient(create_app(hub_cfg))
     r = post(c, body(seq=100), token).json()
-    assert r["last_seq"] == 100 and set(r) == {"last_seq", "home"}
+    assert r["last_seq"] == 100 and set(r) == {"last_seq", "home", "takes"}
     r = post(c, body(seq=100), token)
     assert r.status_code == 409 and r.json() == {"last_seq": 100}
     assert post(c, body(seq=101), token).status_code == 200
@@ -215,7 +215,7 @@ def test_hub_pages(seeded, hub_cfg, token, tmp_path):  # noqa: F811
     assert 'href="/h/testhost/exposure"' in html and 'hx-get="/h/testhost/partials/overview"' in html
     assert 'href="/h/testhost/services#ctr-db"' in html  # the finding's link, on this host
     assert check_panels(html) > 0
-    for page in ("exposure", "routes", "services", "fail2ban"):
+    for page in ("exposure", "routes", "services", "fail2ban", "access"):
         r = c.get(f"/h/testhost/{page}")
         assert r.status_code == 200, page
         check_panels(r.text)

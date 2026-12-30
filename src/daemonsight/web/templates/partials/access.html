@@ -1,0 +1,105 @@
+{% from "_macros.html" import src_button, src_panel with context %}
+<div id="live" hx-get="{{ base }}/partials/access" hx-trigger="every 30s" hx-swap="outerHTML">
+{% if v %}
+{{ src_panel("src-ssh", v.src.access_ssh) }}{{ src_panel("src-keys", v.src.access_keys) }}{{ src_panel("src-root", v.src.access_root) }}
+{% if v.stale %}<div class="alert alert-warning" role="status">The last read failed, so this is the one before it. {{ v.stale }}</div>{% endif %}
+<section class="card mb-4" id="ssh" aria-labelledby="ssh-title" data-section{% if not v.ssh.rows %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="ssh-title">SSH sign-in</h2>{{ src_button("src-ssh", "SSH sign-in") }}
+  </div>
+  {% if v.ssh.rows %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table">
+      <thead><tr><th>Setting</th><th>In effect</th><th>Where</th></tr></thead>
+      <tbody>
+        {% for r in v.ssh.rows %}
+        <tr>
+          <td data-label="Setting"><strong>{{ r.what }}</strong></td>
+          <td data-label="In effect"{% if r.ok is false %} class="text-red"{% endif %}>{{ r.value }}</td>
+          <td class="text-secondary small text-break" data-label="Where">{{ r.more or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if v.ssh.note or not v.ssh.rows %}<div class="card-body text-secondary{% if v.ssh.rows %} border-top{% endif %}">{{ v.ssh.note or v.state.reason }}</div>{% endif %}
+</section>
+
+<section class="card mb-4" id="keys" aria-labelledby="keys-title" data-section{% if not v['keys'] %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="keys-title">SSH keys</h2>{{ src_button("src-keys", "SSH keys") }}
+    <div class="card-actions text-secondary"><span class="ds-shown"></span>{{ v['keys']|length }} key{{ '' if v['keys']|length == 1 else 's' }}</div>
+  </div>
+  {% if v.key_note %}<div class="card-body py-2 text-secondary">{{ v.key_note }}</div>{% endif %}
+  {% if not v['keys'] %}
+  <div class="card-body text-secondary">{{ v.state.reason or 'No keys open an account here.' }}</div>
+  {% else %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table" data-table="keys">
+      <thead><tr><th data-sort="text">Key</th><th data-sort="text">Opens</th><th data-sort="num">Last used</th><th data-sort="num">First seen</th></tr></thead>
+      <tbody>
+        {% for k in v['keys'] %}
+        <tr data-row id="{{ k.anchor }}">
+          <td data-label="Key">
+            <strong>{{ k.name or k.label or 'No name or label' }}</strong>{% if k.badge %} <span class="badge {{ 'bg-orange-lt' if k.badge == 'New' else 'bg-secondary-lt' }}">{{ k.badge }}</span>{% endif %}
+            {% if k.name and k.label %}<div class="text-secondary small">Label: {{ k.label }}</div>{% endif %}
+            <div class="font-monospace small text-secondary text-break">{{ k.fp }}</div>
+            {% if can_accept %}
+            <details class="ds-accept ds-noprint">
+              <summary class="ds-accept-link">{{ 'Rename' if k.name else 'Name this key' }}</summary>
+              <form method="post" action="{{ base }}/keys/name" class="ds-accept-form">
+                <input type="hidden" name="fp" value="{{ k.fp }}">
+                <input type="hidden" name="row" value="{{ k.anchor }}">
+                <label class="form-label" for="name-{{ k.anchor }}">Whose key is this, and on what device?</label>
+                <div class="d-flex flex-wrap gap-2">
+                  <input type="text" class="form-control form-control-sm" id="name-{{ k.anchor }}" name="name" maxlength="60" autocomplete="off" value="{{ k.name or '' }}">
+                  <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                </div>
+              </form>
+            </details>
+            {% endif %}
+          </td>
+          <td data-label="Opens">{{ k.account }}<div class="text-secondary small text-break">{{ k.at }}</div>{% if k.limits %}<div class="small">Limited: {{ k.limits }}</div>{% endif %}</td>
+          <td data-v="{{ k.used_v }}" data-label="Last used">{{ k.used }}{% if k.used_when %}<div class="text-secondary small">{{ k.used_when }}</div>{% endif %}</td>
+          <td data-v="{{ k.seen_v }}" data-label="First seen">{{ k.seen }}{% if k.earlier %}<div class="text-secondary small">or earlier</div>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <div class="card-body text-secondary ds-nomatch">No keys match the filter.</div>
+</section>
+
+<section class="card" id="root" aria-labelledby="root-title" data-section{% if not v.roots %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="root-title">Who can act as root</h2>{{ src_button("src-root", "who can act as root") }}
+  </div>
+  {% if v.sudo_error %}<div class="card-body py-2 text-orange">This list may be incomplete: {{ v.sudo_error }}.</div>{% endif %}
+  {% if not v.roots %}
+  <div class="card-body text-secondary">{{ v.state.reason or 'No account was found.' }}</div>
+  {% else %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table" data-table="roots">
+      <thead><tr><th data-sort="text">Account</th><th data-sort="text">Through</th><th data-sort="text">Can run</th><th data-sort="text">Password</th><th data-sort="text">First seen</th></tr></thead>
+      <tbody>
+        {% for r in v.roots %}
+        <tr data-row>
+          <td data-label="Account"><strong>{{ r.account }}</strong>{% if r.new %} <span class="badge bg-orange-lt">New</span>{% endif %}{% if not r.shell %}<div class="text-secondary small">No login shell</div>{% endif %}</td>
+          <td data-label="Through">{{ r.via }}</td>
+          <td data-label="Can run">{% if r.full %}Everything{% else %}{% for c in r.commands %}<div class="font-monospace small text-break">{{ c }}</div>{% endfor %}{% endif %}</td>
+          <td data-label="Password">{{ '—' if r.is_root else 'Asked for' if r.asks else 'Not asked for' }}</td>
+          <td data-label="First seen">{{ r.seen }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <div class="card-body text-secondary ds-nomatch">No accounts match the filter.</div>
+</section>
+{% else %}
+<div class="card"><div class="card-body text-secondary">No data yet.</div></div>
+{% endif %}
+</div>

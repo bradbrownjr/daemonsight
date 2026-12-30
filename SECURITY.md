@@ -31,6 +31,7 @@ socket, the fail2ban socket and the firewall needs it.
   | fail2ban | Socket commands `version`, `status` and `get` |
   | Firewall | `iptables-save`, `ip6tables-save`, `nft -j list ruleset` |
   | CrowdSec | `cscli decisions list`, `cscli bouncers list`, `cscli allowlists list`, `nft list sets`, `nft list tables`, `nft get element`; `systemctl show` for its services and fail2ban's |
+  | SSH, keys, sudo | `sshd -T`, each account's key files, sshd's "Accepted" lines in the journal, `cvtsudoers`, `passwd -S -a` (whether an account has a password, never the hash). Sent to the hub: key fingerprints, comments and last use, which accounts can use sudo and for what |
   | Ports, system | psutil, which reads `/proc` |
   | Packages | `apt-get -s dist-upgrade`, `apt-config shell`, `dpkg-query -W`, `dnf check-upgrade -C`, `dnf advisory list` and `info -C`, `rpm -q`, `systemctl is-enabled` |
 

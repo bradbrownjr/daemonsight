@@ -165,6 +165,14 @@ def _finding_payload(f) -> dict:
     return out
 
 
+# Sources an older hub doesn't know: it would refuse the whole upload over one, so they wait until its reply lists them ("takes").
+ASK_FIRST = ("access",)
+
+
+def _takes(conn) -> list[str]:
+    return (db.get_meta(conn, "upload.takes") or "").split(",")
+
+
 def build(conn, cfg: Config, eph: tuple[int, int], max_interval: float,
           resend: frozenset[str] = frozenset()) -> tuple[dict, dict, bool]:
     """The next upload, the cursors to save once the hub accepts it, and
@@ -175,7 +183,7 @@ def build(conn, cfg: Config, eph: tuple[int, int], max_interval: float,
 
     rows_all = conn.execute("SELECT * FROM snapshots WHERE host = ?", (host,)).fetchall()
     snaps = [s for s in rows_all
-             if s["source"] not in OWN_FIELD and (s["source"] != "crowdsec" or homeban.load(conn) is not None) and s["taken_at"] != _meta_float(conn, f"upload.snap.{s['source']}")]
+             if s["source"] not in OWN_FIELD and (s["source"] not in ASK_FIRST or s["source"] in _takes(conn)) and (s["source"] != "crowdsec" or homeban.load(conn) is not None) and s["taken_at"] != _meta_float(conn, f"upload.snap.{s['source']}")]
     rows = conn.execute("SELECT rowid, ts, name, value FROM metrics WHERE host = ? AND rowid > ? "
                         "ORDER BY rowid LIMIT ?", (host, metric_row, MAX_METRICS + 1)).fetchall()
     more = len(rows) > MAX_METRICS
@@ -263,6 +271,8 @@ class Uploader:
         except ValueError:
             return
         if isinstance(data, dict):
+            takes = data.get("takes") if isinstance(data.get("takes"), list) else []
+            db.set_meta(self.conn, {"upload.takes": ",".join(s for s in ASK_FIRST if s in takes)})
             homeban.save(self.conn, homeban.clean(data.get("home")))
             try:
                 cutoff.save(self.cfg.data_dir, cutoff.clean(data.get("cutoff")))
@@ -389,6 +399,9 @@ class Uploader:
             async with self.lock:
                 db.set_meta(self.conn, {"upload.rejected_at": time.time(), "upload.rejected_status": r.status_code})
             raise TokenRejected(f"{REJECTED_MESSAGE} (HTTP {r.status_code})")
+        if r.status_code == 422 and db.get_meta(self.conn, "upload.takes"):
+            async with self.lock:           # perhaps an older hub now: hold those sources back until a reply asks for them again
+                db.delete_meta(self.conn, "upload.takes")
         reason = r.text[:200].strip() if r.headers.get("content-type", "").startswith("text/") else ""
         raise UploadError(f"HTTP {r.status_code}{': ' + reason if reason else ''}")
 
