@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import access, config as config_mod, db, full_version, home, hub, settings, shodan
+from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan
 from ..config import Config
 from ..remote.client import Net
 from ..notify import channels as notify_channels, schedule
@@ -733,8 +733,13 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
             log.info("Stale upload from %s (%s): seq %d, already at %d", client, row["id"], up.seq, row["last_seq"])
             return JSONResponse({"last_seq": row["last_seq"]}, status_code=409)
         target = hub.store(conn, row, up, time.time(), client)
-        if any(s.source == access.SOURCE for s in up.snapshots):
-            access.check(conn, views.host_config(conn, settings.effective(cfg, conn), row["id"]), row["id"], time.time())
+        sent = {s.source for s in up.snapshots}
+        if sent & {access.SOURCE, *hostchecks.SOURCES}:
+            host_cfg = views.host_config(conn, settings.effective(cfg, conn), row["id"])
+            if access.SOURCE in sent:
+                access.check(conn, host_cfg, row["id"], time.time())
+            if sent & set(hostchecks.SOURCES):
+                hostchecks.check(conn, host_cfg, row["id"], time.time())
         reply = {"last_seq": up.seq, "takes": list(hub.TAKES)}
         if target:
             reply["update_to"] = target

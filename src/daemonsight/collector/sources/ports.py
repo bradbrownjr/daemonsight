@@ -101,7 +101,7 @@ def _cmdline(p) -> str | None:
     return text if len(text) <= CMDLINE_MAX else text[:CMDLINE_MAX] + "\u2026"
 
 
-NO_DETAIL = {"cmdline": None, "exe": None, "user": None, "started": None}
+NO_DETAIL = {"cmdline": None, "exe": None, "user": None, "started": None, "workers": None}
 
 
 def _proc_info(pid: int) -> dict:
@@ -115,6 +115,8 @@ def _proc_info(pid: int) -> dict:
     info["exe"] = _safe(p.exe) or None
     info["user"] = _safe(p.username)
     info["started"] = _safe(p.create_time)
+    if info["user"] == "root":      # a program such as nginx opens the port as root and serves it from processes of another account
+        info["workers"] = next((u for c in _safe(p.children) or [] if (u := _safe(c.username)) and u != "root"), None)
     try:
         with open(f"/proc/{pid}/cgroup") as fh:
             info["owner"] = owner_from_cgroup(fh.read())

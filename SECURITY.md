@@ -32,8 +32,9 @@ socket, the fail2ban socket and the firewall needs it.
   | Firewall | `iptables-save`, `ip6tables-save`, `nft -j list ruleset` |
   | CrowdSec | `cscli decisions list`, `cscli bouncers list`, `cscli allowlists list`, `nft list sets`, `nft list tables`, `nft get element`; `systemctl show` for its services and fail2ban's |
   | SSH, keys, sudo | `sshd -T`, each account's key files, sshd's "Accepted" lines in the journal, `cvtsudoers`, `passwd -S -a` (whether an account has a password, never the hash). Sent to the hub: key fingerprints, comments and last use, which accounts can use sudo and for what |
+  | Logs | The names, sizes and dates of the files under `/var/log` and of Docker's container logs, and logrotate's state file. Never what a log holds |
   | Ports, system | psutil, which reads `/proc` |
-  | Packages | `apt-get -s dist-upgrade`, `apt-config shell`, `dpkg-query -W`, `dnf check-upgrade -C`, `dnf advisory list` and `info -C`, `rpm -q`, `systemctl is-enabled` |
+  | Packages | `apt-get -s dist-upgrade`, `apt-config shell` and `dump`, `dpkg-query -W`, `dnf check-upgrade -C`, `dnf advisory list` and `info -C`, `rpm -q`, `systemctl is-enabled` |
 
 - **No commands from anywhere.** The collector takes no input from the web UI
   or the network. Its outbound connection is the upload to a hub, when

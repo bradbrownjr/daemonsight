@@ -36,6 +36,7 @@ SECTION_READ = {
     "access_root": "sudo's rules through cvtsudoers, with included files and groups worked out, plus members of the docker group and accounts with user ID 0. "
                    "Rules kept in LDAP or SSSD aren't read",
     "firewall": "iptables-save and ip6tables-save, and nft -j list ruleset for native nft tables",
+    "logs": "The size and dates of the files under /var/log and of Docker's container logs, and logrotate's state file. What a log holds isn't read",
     "packages": "apt-get -s dist-upgrade (a simulation), apt-mark showhold, dpkg-query, /var/run/reboot-required and, if installed, needrestart -b -r l",
     "opnsense": "The OPNsense REST API, read by the hub with GET requests only (a dedicated user's API key)",
     "unifi": "The UniFi Network Integration API, read by the hub with GET requests only (the API key of a View Only admin)",
@@ -320,11 +321,13 @@ PACKAGES_PARTS = {
                cmd("apt's timers", "systemctl list-timers 'apt-daily*'")]),
     "auto": ("Automatic updates",
              "apt-config shell L APT::Periodic::Update-Package-Lists U APT::Periodic::Unattended-Upgrade, "
-             "systemctl is-enabled apt-daily-upgrade.timer, and whether /usr/bin/unattended-upgrade exists",
+             "systemctl is-enabled apt-daily-upgrade.timer, and whether /usr/bin/unattended-upgrade exists. What it leaves out: apt-config dump "
+             "against the repositories apt-get indextargets lists",
              [cmd("The two settings", "apt-config dump | grep Periodic"),
               file("Where unattended-upgrades sets them", "/etc/apt/apt.conf.d/20auto-upgrades"),
               cmd("The timer that runs it", "systemctl list-timers 'apt-daily-upgrade*'"),
               cmd("Is it installed?", "dpkg -s unattended-upgrades"),
+              cmd("Which repositories it installs from", "apt-config dump | grep -E 'Unattended-Upgrade::(Origins|Allowed)'"),
               cmd("What it did", "sudo tail /var/log/unattended-upgrades/unattended-upgrades.log")]),
 }
 
@@ -539,7 +542,7 @@ PAGE_NAME = {"/": "Overview", "/exposure": "Exposure", "/routes": "Routes", "/se
 
 RULE_SOURCE = {"unraid": "unraid", "opnsense": "opnsense", "unifi": "unifi", "github": "github", "remote": "remote", "svc": "systemd", "ctr": "docker", "expose": "ports", "route": "caddy", "caddy": "caddy",
                "jail": "fail2ban", "firewall": "firewall", "pkg": "packages", "sys": "system", "os": "system", "collector": "events",
-               "cve": "cve", "outside": "outside", "ban": "home", "home": "home", "access": "access_ssh"}
+               "cve": "cve", "outside": "outside", "ban": "home", "home": "home", "access": "access_ssh", "log": "logs"}
 
 
 def os_release() -> dict:
@@ -561,7 +564,7 @@ def finding(rule: str, link_href: str | None) -> dict:
         panel["entries"].insert(0, {"kind": "url", "label": "Rule", "text": f"{rule} in DESIGN.md",
                                     "href": "https://github.com/bradbrownjr/daemonsight/blob/main/docs/DESIGN.md#findings"})
         return panel
-    src = "bans" if rule in ("ban.stopped", "ban.no_bouncer") else {"access.new_key": "access_keys", "access.unused_key": "access_keys", "access.new_root": "access_root"}.get(rule) \
+    src = "bans" if rule in ("ban.stopped", "ban.no_bouncer") else {"access.new_key": "access_keys", "access.unused_key": "access_keys", "access.new_root": "access_root", "expose.forward_hides": "firewall"}.get(rule) \
         or RULE_SOURCE.get(rule.split(".", 1)[0], "findings")
     entries = [{"kind": "url", "label": "Rule", "text": f"{rule} in DESIGN.md",
                 "href": "https://github.com/bradbrownjr/daemonsight/blob/main/docs/DESIGN.md#findings"}]

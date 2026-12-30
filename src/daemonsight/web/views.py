@@ -1009,6 +1009,9 @@ def _auto_updates(auto: dict | None, data: dict, cfg: Config) -> dict:
             notes.append(f"apt-daily-upgrade.timer is {auto['timer']}")
     return {"known": True, "on": bool(auto.get("on")), "state": state, "cls": cls, "tool": tool,
             "notes": notes, "workstation": workstation,
+            "skips": [{"from": s["from"], "packages": s["packages"], "more": s["count"] - len(s["packages"]),
+                       "line": f'Unattended-Upgrade::Origins-Pattern:: "{s["pattern"]}";' if s.get("pattern") else None}
+                      for s in auto.get("skips") or []] if auto.get("on") else [],
             "howto": "" if auto.get("on") else rules.auto_updates_howto(data)[0],
             "howto_fix": None if auto.get("on") else rules.auto_updates_howto(data)[1]}
 

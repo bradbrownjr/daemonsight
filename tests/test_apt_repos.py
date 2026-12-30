@@ -33,11 +33,11 @@ M = "Debian Go Packaging Team <team+pkg-go@tracker.debian.org>"
 # ---- reading apt ----------------------------------------------------------------
 
 def test_targets_with_unset_fields_and_a_key_written_in_the_source_file():
-    text = ("Debian\tstable\ttrixie\thttp://deb.debian.org/debian/\t/l/a_Packages\t$(SIGNED_BY)\n"
-            "Tailscale\t$(SUITE)\ttrixie\thttps://user:pw@pkgs.tailscale.com/stable/debian/\t/l/b_Packages\t\n"
+    text = ("Debian\tstable\ttrixie\thttp://deb.debian.org/debian/\t/l/a_Packages\tDebian\tmain\t$(SIGNED_BY)\n"
+            "Tailscale\t$(SUITE)\ttrixie\thttps://user:pw@pkgs.tailscale.com/stable/debian/\t/l/b_Packages\t$(LABEL)\tmain\t\n"
             " -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n bURF\n -----END PGP PUBLIC KEY BLOCK-----\n")
     a, b = ar.parse_targets(text)
-    assert a["signed_by"] == "" and a["origin"] == "Debian" and b["suite"] == ""
+    assert a["signed_by"] == "" and a["origin"] == "Debian" and b["suite"] == "" and (a["label"], b["label"], b["component"]) == ("Debian", "", "main")
     assert "BEGIN PGP" in b["signed_by"] and "END PGP" in b["signed_by"] and b["file"] == "/l/b_Packages"
 
 
@@ -154,9 +154,9 @@ def apt(tmp_path, monkeypatch):
         if argv[0] == "dpkg-query":
             return installed
         return "".join("\t".join(r) + "\n" for r in (
-            ("Debian", "stable", "bookworm", "http://deb.debian.org/debian/", f"{deb}main_binary-amd64_Packages", "$(SIGNED_BY)"),
-            ("Debian", "stable", "bookworm", "http://deb.debian.org/debian/", f"{deb}contrib_binary-amd64_Packages", "$(SIGNED_BY)"),
-            ("cloudsmith", "any-version", "any-version", "https://u:p@dl.cloudsmith.io/caddy/", f"{cad}main_binary-amd64_Packages", "/k.gpg")))
+            ("Debian", "stable", "bookworm", "http://deb.debian.org/debian/", f"{deb}main_binary-amd64_Packages", "Debian", "main", "$(SIGNED_BY)"),
+            ("Debian", "stable", "bookworm", "http://deb.debian.org/debian/", f"{deb}contrib_binary-amd64_Packages", "Debian", "contrib", "$(SIGNED_BY)"),
+            ("cloudsmith", "any-version", "any-version", "https://u:p@dl.cloudsmith.io/caddy/", f"{cad}main_binary-amd64_Packages", "cloudsmith", "main", "/k.gpg")))
     monkeypatch.setattr(ar, "run", run)
     monkeypatch.setattr(ar, "LISTS_DIR", str(lists))
     monkeypatch.setattr(ar, "DPKG_STATUS", str(tmp_path / "status"))

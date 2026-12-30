@@ -430,7 +430,7 @@ def test_collect_apt_reads_the_two_periodic_settings_and_timer(monkeypatch):
     def fake_run(argv):
         calls.append(argv)
         if argv[0] == "apt-config":
-            return 0, "L='1'\nU='1'\n"
+            return 0, "L='1'\nU='1'\n" if argv[1] == "shell" else 'Unattended-Upgrade::Origins-Pattern:: "origin=Debian";\n'
         if argv[0] == "systemctl":
             return 0, "enabled\n"
         if argv[0] == "dpkg-query":
@@ -438,9 +438,12 @@ def test_collect_apt_reads_the_two_periodic_settings_and_timer(monkeypatch):
         return 0, DIST_UPGRADE if argv[0] == "apt-get" else ""
 
     monkeypatch.setattr(pk, "run", fake_run)
+    node = {"origin": "Node", "label": "", "suite": "", "codename": "", "component": "main", "uri": "https://deb.example.com/node/"}
+    monkeypatch.setattr(pk.apt_repos, "scan", lambda *a: {"repos": [], "targets": [node], "outside": {("nodejs", "22"): ("deb.example.com/node", "other")}})
     d = pk.collect_sync()
     assert d["auto_updates"] == {"tool": "unattended-upgrades", "installed": True, "lists": "1", "unattended": "1",
-                                 "timer": "enabled", "on": True, "known": True}
+                                 "timer": "enabled", "on": True, "known": True,
+                                 "skips": [{"from": "deb.example.com/node", "packages": ["nodejs"], "count": 1, "pattern": "origin=Node,site=deb.example.com"}]}
     assert ["apt-config", "shell", "L", "APT::Periodic::Update-Package-Lists", "U",
             "APT::Periodic::Unattended-Upgrade"] in calls
     assert ["systemctl", "is-enabled", "apt-daily-upgrade.timer"] in calls

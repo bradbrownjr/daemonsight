@@ -32,14 +32,16 @@ log = logging.getLogger("daemonsight.hub")
 # opnsense.* and unifi.* (what the hub reads from an Unraid server, an OPNsense
 # firewall or a UniFi controller), docker.* (an Unraid server's Docker reader), crowdsec.* (bans on a firewall's CrowdSec) and outside.*
 # (what Shodan's InternetDB says the internet sees). access.* (SSH keys, SSH settings and root rights, access.py) needs the hub's memory.
-HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "access.")
+# The last four are hostchecks.py's: one needs the forwards of the firewalls, and only the hub's own findings carry steps.
+HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "access.",
+             "expose.root_service", "expose.forward_hides", "pkg.auto_uncovered", "log.")
 # The package list is not a snapshot source: see InventoryIn. Nor is the container images' package lists: see DockerImagesIn.
 INVENTORY = "inventory"
 DOCKER_IMAGES = "docker_images"
-SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec", "access")
+SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec", "access", "logs")
 # Sources added since the hub began naming what it takes: a collector sends one only to a hub that lists it in its reply ("takes"),
 # because a hub refuses a whole upload over a source it doesn't know.
-TAKES = ("access",)
+TAKES = ("access", "logs")
 SILENT_AFTER_INTERVALS = 3
 SKEW_SECONDS = 300
 
@@ -56,6 +58,7 @@ SOURCE_SHAPE: dict[str, dict[str, type]] = {
     "packages": {"updates": list},
     "crowdsec": {"checked": list, "bans": list},
     "access": {"ssh": dict, "accounts": list, "keys": list, "roots": list},
+    "logs": {"files": list},
 }
 TEXT_LISTS = {("crowdsec", "checked")}      # the lists above that hold text (here the home addresses), not objects
 
@@ -145,7 +148,7 @@ class FindingIn(_Model):
     @classmethod
     def _not_hub_rule(cls, v: str) -> str:
         if v.startswith(HUB_RULES):
-            raise ValueError("host.*, cve.*, remote.*, unraid.*, opnsense.*, unifi.*, docker.*, crowdsec.*, github.*, home.*, access.* and outside.* findings belong to the hub")
+            raise ValueError(f"these findings belong to the hub: {', '.join(p + '*' if p.endswith('.') else p for p in HUB_RULES)}")
         return v
 
 
