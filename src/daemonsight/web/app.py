@@ -24,6 +24,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan
 from ..config import Config
+from ..logs import JOURNAL_TYPE, journal
 from ..remote.client import Net
 from ..notify import channels as notify_channels, schedule
 from . import access_views, github_views, image_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
@@ -59,7 +60,17 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
     @asynccontextmanager
     async def lifespan(_app):
         tasks = []
+        receiver = None
         if hub_conn is not None:
+            from ..logs import threats
+            if cfg.logs.enabled:
+                from ..logs.receiver import Service
+                receiver = Service(cfg)
+                await asyncio.to_thread(receiver.start)
+                _app.state.logs = receiver
+                tasks.append(asyncio.create_task(threats.loop(cfg, hub_conn)))
+            else:
+                threats.clear_findings(hub_conn, time.time())
             # Every chore runs for the life of the hub and reads its settings again on each pass (a change on
             # the Settings page applies at the next one, with no restart). A chore that is switched off does
             # nothing, and closes the findings it left behind.
@@ -73,9 +84,13 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
             tasks.append(asyncio.create_task(home.loop(cfg, hub_conn, home_client)))
             tasks.append(asyncio.create_task(remote_poll.loop(cfg, hub_conn, net)))
             tasks.append(asyncio.create_task(notify_engine.loop(cfg, hub_conn, net)))
-        yield
-        for t in tasks:
-            t.cancel()
+        try:
+            yield
+        finally:
+            for t in tasks:
+                t.cancel()
+            if receiver is not None:
+                await asyncio.to_thread(receiver.stop)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(
@@ -685,6 +700,7 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
     "Refused upload from <address>: <reason>" for fail2ban."""
     bad_tokens = RateLimiter(limit=10, window=300)   # per address
     per_host = RateLimiter(limit=120, window=60)     # uploads per host
+    journals = RateLimiter(limit=120, window=60)     # batches of a host's journal, counted apart so logs can't use up its uploads
     cap = cfg.hub.max_upload_mb * 2**20
     unpacked_cap = cfg.hub.max_unpacked_mb * 2**20
 
@@ -704,10 +720,13 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
         if row is None:
             bad_tokens.fail(client)
             return refuse(401, "unknown token")
-        if per_host.blocked(row["id"]):
+        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        is_journal = kind == JOURNAL_TYPE
+        limiter = journals if is_journal else per_host
+        if limiter.blocked(row["id"]):
             return refuse(429, f"{row['id']} is uploading too often")
-        per_host.fail(row["id"])
-        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        limiter.fail(row["id"])
+        if kind != "application/json" and not is_journal:
             return refuse(415, "send application/json")
         encoding = request.headers.get("content-encoding", "").strip().lower()
         if encoding not in ("", "gzip"):
@@ -723,12 +742,15 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
             if len(body) > cap:
                 return refuse(413, "upload too large")
         try:
-            up = hub.unpack(bytes(body), encoding == "gzip", unpacked_cap)
+            up = hub.unpack(bytes(body), encoding == "gzip", journal.MAX_UNPACKED, journal.JournalIn) if is_journal \
+                else hub.unpack(bytes(body), encoding == "gzip", unpacked_cap)
         except hub.UploadRefused as exc:
             return refuse(exc.status, exc.reason)
         if up.host != row["id"]:
             bad_tokens.fail(client)
             return refuse(403, f"this token belongs to {row['id']}, not {up.host}")
+        if is_journal:
+            return JSONResponse(await journal.take(cfg, conn, getattr(app.state, "logs", None), row["id"], up, time.time()))
         if up.seq <= row["last_seq"]:
             log.info("Stale upload from %s (%s): seq %d, already at %d", client, row["id"], up.seq, row["last_seq"])
             return JSONResponse({"last_seq": row["last_seq"]}, status_code=409)
@@ -752,6 +774,8 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
             wanted = hub.docker_images_missing(conn, row["id"])
             if wanted:
                 reply["docker_images_resend"] = wanted
+        if wanted := journal.for_host(cfg, conn, row["id"]):
+            reply["journal"] = wanted
         now = time.time()
         hub.handle_uninstall_ack(conn, row["id"], up, now, data_dir=cfg.data_dir, cve_path=cfg.cve_db_path)
         # Only a host marked "uninstall pending" is told to uninstall (docs/DESIGN.md, "Uninstall from the hub").

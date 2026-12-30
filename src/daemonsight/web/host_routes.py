@@ -17,6 +17,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from .. import db, hub
 from ..config import Config
+from ..logs import journal
 from . import views
 
 log = logging.getLogger("daemonsight.hosts")
@@ -152,7 +153,25 @@ def add_host_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, f
         return render(request, "host_manage.html", {
             "page": "hosts", "v": {"host": None}, "h": row, "state": state,
             "seen": views.fmt_ago(row["last_seen"]) if row["last_seen"] else "never",
-            "ver": update_facts(row, hub.hub_revision()), "un": uninstall_facts(row)})
+            "ver": update_facts(row, hub.hub_revision()), "un": uninstall_facts(row),
+            "journal": journal.status(conn, host, views.fmt_ago) if cfg.logs.enabled else None})
+
+    @app.post("/hosts/{host}/journal")
+    async def journal_switch(request: Request, host: str, action: str = Form("")):
+        if (bad := refused(request)) is not None:
+            return bad
+        collector_host(host)
+        if not cfg.logs.enabled:
+            raise HTTPException(404)
+        if action not in ("on", "off"):
+            raise HTTPException(400, "unknown action")
+        on = action == "on"
+        if journal.switch(conn, host, on):
+            event(request, f"Journal switched {action}: {host}", "the host sends its system log to the hub" if on else "lines already stored are kept")
+            log.info("Journal of %s switched %s from %s", host, action, client(request))
+        flash(request, f"{host} starts sending its journal after its next upload." if on
+              else f"{host} stops sending its journal. Lines already stored are kept.")
+        return RedirectResponse(f"/hosts/{host}/manage", status_code=303)
 
     @app.post("/hosts/{host}/update")
     async def update(request: Request, host: str, action: str = Form("update")):
@@ -183,7 +202,8 @@ def add_host_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, f
         row = collector_host(host)
         counts = hub.data_counts(conn, host, cfg.cve_db_path) if action == "remove" else []
         return render(request, "host_confirm.html", {"page": "hosts", "v": {"host": None}, "h": row, "action": action,
-                                                     "counts": counts, "reporting": is_reporting(row)})
+                                                     "counts": counts, "reporting": is_reporting(row),
+                                                     "keep_days": cfg.logs.keep_days if cfg.logs.enabled else None})
 
     @app.post("/hosts/{host}/token")
     async def replace_token(request: Request, host: str):

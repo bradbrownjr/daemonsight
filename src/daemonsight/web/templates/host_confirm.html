@@ -29,6 +29,7 @@
         <tr><td>Upload token</td><td class="text-end">1</td></tr>
       </tbody>
     </table>
+    {% if keep_days is not none %}<p class="text-secondary small">Log lines from {{ h.id }} are not deleted now. {% if keep_days %}They go when they are {{ keep_days }} days old.{% else %}The hub is set to keep them for good.{% endif %}</p>{% endif %}
     <div class="mb-0">
       <label class="form-label" for="confirm">Type the name to confirm</label>
       <input type="text" class="form-control" id="confirm" name="confirm" autocomplete="off" placeholder="{{ h.id }}" required>

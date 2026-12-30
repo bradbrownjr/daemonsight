@@ -40,7 +40,8 @@ socket, the fail2ban socket and the firewall needs it.
   or the network. Its outbound connection is the upload to a hub, when
   `[upload]` is set. From the reply it reads a sequence number, an update
   commit, an uninstall request (see "The hub"), which image package lists to
-  send again, your home address, and the channels for a cut-off. Addresses
+  send again, your home address, the channels for a cut-off, and whether to
+  send the journal. Addresses
   are checked before use, and are only ever arguments to the read commands
   above. Actions such as ban or restart would need their own design.
 - **A channel's secret on a host, only if you say so.** With "Hosts may use it
@@ -53,6 +54,16 @@ socket, the fail2ban socket and the firewall needs it.
   such a host can read the secret and post to that channel. It is off by
   default, and email is not offered, because its password usually opens a
   whole mailbox.
+- **The journal, only if you switch it on.** With `[logs]` on at the hub, an
+  administrator can switch on a host's journal (Hosts, Manage). The collector
+  then sends every line of the systemd journal: time, program, unit, priority
+  and message. Logs can hold names, addresses, command lines and, when a
+  program logs carelessly, passwords. The hub keeps them unencrypted in
+  `[logs] dir`, for a year by default, and they stay when the host is removed.
+  Anyone who controls the hub can switch it on, so a host whose log must not
+  leave it needs `journal = false` under `[collector]` in its own config. The
+  hub can't change that. The hub sends skip rules as plain text to compare
+  with; nothing it sends becomes part of a command.
 - **fail2ban replies are unpickled safely.** fail2ban's socket speaks Python
   pickle. The collector's unpickler accepts builtin data types and exception
   names only, so a reply can't run code.

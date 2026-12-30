@@ -23,7 +23,6 @@ Targets for v1:
 
 ## Not in v1
 
-- Log storage or shipping. DaemonSight reads logs to answer specific questions; it is not a SIEM. Log collection is planned after phase 3; see "Log collection and auditing (planned)".
 - Changing the host. v1 is read-only: no bans, restarts or firewall edits.
 - A hub that ships as anything but a container. A collector-and-web install can't also be a hub. (So a standalone host's Vulnerabilities page only says CVE matching runs on a hub.)
 - Kubernetes, nginx, Apache, iptables-legacy. Podman has no support of its own: `[collector] docker_socket` can point at Podman's Docker-compatible socket, which has not been tried (see INSTALL.md).
@@ -86,6 +85,8 @@ capabilities each source needs is listed under "To verify".
 | Debian security tracker | `https://security-tracker.debian.org/tracker/data/json` | hub, 24 h | Read by the hub, a CVE at a time. Fields kept: status, fixed version, urgency, nodsa reason, a short description. [24][25] |
 | EPSS | `https://epss.empiricalsecurity.com/epss_scores-current.csv.gz` | hub, 24 h | All scores. Free, no registration; FIRST asks for attribution. [26][27] |
 | CISA KEV | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | hub, 24 h | CC0 1.0. [28] |
+| HaGeZi Threat Intelligence Feeds | [Domains](https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt) | hub, 24 h with logs enabled | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE). Up to 40 MB. |
+| Sigma crypto-mining pools | [Network Communication With Crypto Mining Pool](https://raw.githubusercontent.com/SigmaHQ/sigma/master/rules/windows/network_connection/net_connection_win_domain_crypto_mining_pools.yml) | hub, 7 days with logs enabled | Florian Roth and Nasreddine Bencherchali (Nextron Systems), [Detection Rule License 1.1](https://github.com/SigmaHQ/Detection-Rule-License). DaemonSight adds two pool domains. Up to 1 MB. |
 | CISA's SSVC rating (Automatable, Technical Impact) | `https://cveawg.mitre.org/api/cve/<CVE-ID>` | hub, a CVE at a time, again after 7 days | The CVE Services record of each CVE the hub has matched; its "CISA-ADP" container has the rating, and the record's CVSS is kept for display. No key. [86][87] |
 | Ubiquiti's CVEs | `https://services.nvd.nist.gov/rest/json/cves/2.0` for the list, CVE.org for each record | hub, 6 h, only with a UniFi system | See "UniFi Network". This product uses the NVD API but is not endorsed or certified by the NVD. [113] |
 
@@ -167,6 +168,9 @@ DaemonSight knows when it first appeared and when it cleared.
 | `outside.tagged` | Shodan tags the address `compromised`, `malware`, `c2` or `doublepulsar`. Other tags (cloud, cdn, vpn, scanner, honeypot, tor, self-signed ...) are shown on the Exposure page and make no finding | Critical |
 | `outside.vulns` | Shodan lists CVEs for the address. The detail says they are guesses from service banners and names which of them DaemonSight's own `cve.*` matches for the host also have | Medium |
 | `outside.stale` | No good answer for an address for three refreshes (at least 72 hours). The other `outside.*` findings keep following the last good answer | Low |
+| `dns.miner` | A device asked for a name on the mining pool list or a name under it | High |
+| `dns.threat` | A device asked for a name on HaGeZi's list or a name under it. The list includes scam and phishing sites as well as malware and command servers | High |
+| `dns.list_stale` | A list has had no successful update check for seven days, or none in the first day. DNS checks may miss matches | Low |
 | `outside.key` | Only with the Shodan API source: Shodan refused the key (HTTP 401 or 403), has no query credits, or the source is the Shodan API but no key is saved. One per host, key `shodan`, raised at the first failed pass instead of after 72 hours. The detail says nothing is falling back to InternetDB | Medium |
 | `unraid.ups` | The UPS is on battery (Medium; High at 30% charge or below, or when it reports low battery), charge under 50% (Medium), or its battery needs replacing (Low) | Medium, High or Low |
 | `docker.superseded_images` | Only with a Docker reader (see "Docker reader"). Images with no tag that no container uses, each with a newer image of the same repository in use: "N old image versions left by updates, X GB". Fix: `docker image prune`. The basis is the set of image ids (no sizes or dates), so an accept holds until a different image shows up | Low |
@@ -838,10 +842,9 @@ TLS sockets with a throwaway certificate.
 4. Alerts (Ntfy, Slack, Discord, email) and digests: done. Then scheduled reports, then history charts with drill-down. See "Alerts, digests and reports (phase 4)" and "History charts and drill-down (planned)".
 5. `.deb` package and docs.
 
-Planned after phase 3, in this order: log collection and auditing, then a
-Windows agent. Traffic maps can come any time after phase 3. See "Log
-collection and auditing (planned)", "Windows agent (planned)" and "Maps
-(planned)".
+Log collection has started with syslog on the hub. A Windows agent is planned
+after log collection. See "Log collection and auditing", "Windows agent
+(planned)" and "Maps (planned)".
 
 Later: actions (ban, unban, restart, and CrowdSec decisions;
 read-only CrowdSec ban findings have shipped), Podman, and an optional check from outside the host to confirm what's
@@ -972,6 +975,8 @@ top-level `inventory` field (see "CVE matching").
 - **TLS:** `[upload] url` must be `https://`, except to a hub on the same
   machine, and the certificate is checked against the system CA store with
   no setting to turn that off.
+- **Journal:** a batch of a host's journal comes to the same address with a
+  type of its own and a limit of its own. See "Journals from hosts".
 - **One command:** the reply is `{"last_seq": n}`, plus `update_to` (a
   commit) when the hub has asked the host to update. The collector acts on
   nothing else in it. See "Updates from the hub". Other actions (ban, unban,
@@ -3570,29 +3575,170 @@ monitoring on the host; these rules say which process is responsible:
 - A new systemd unit, timer or cron entry
 - Outbound traffic or packet rate far above the host's own recent baseline
 
-## Log collection and auditing (planned)
+## Log collection and auditing
 
-Planned after phase 3. Nothing here is built.
+### Syslog on the hub
 
-Goal: replace the LogWard stack on the Unraid server (Fluent Bit receiving
-syslog on 514/udp and 514/tcp, TimescaleDB, its own web UI) with log
-collection in DaemonSight, so one tool shows a host's state and its logs.
+The hub can receive RFC 5424 and RFC 3164 over UDP and TCP on the same port
+(5514 by default). TCP accepts both RFC 6587 framings. The hub takes up to 32
+connections and closes one after 60 seconds idle. The receiver is off by
+default. Only the hub reads `[logs]` at startup. An empty `allow` list accepts
+nobody. The peer address decides access. A hostname in the message is a label
+a sender can make up. Keep plain syslog on a trusted network.
 
-### Inputs
+The parser keeps up to 8192 bytes of each message, marks a cut, removes control
+characters and replaces bad UTF-8. It uses the sender's time only with a year,
+an offset and a difference of at most a day from the hub. It groups lines as
+traffic, DNS, sign-ins, web, kernel or system. The hub counts routine
+`configd.py` messages and audit entries allowing an action as `housekeeping`.
+It keeps failures and sign-ins. It keeps Unbound queries both as lines and as
+counts by day, source, client, name and type.
 
-- **Hosts with a collector** send their systemd journal through the existing
-  upload, with a cursor like the one for events, so nothing is lost while the
-  hub is down.
-- **Devices that can't run a collector** (a firewall, Wi-Fi access points,
-  switches) send syslog straight to the hub: RFC 3164 and RFC 5424 over UDP
-  and TCP, and TLS (6514) where the device supports it.
+A syslog-ng repeat adds its count to the previous line's hour and, for a DNS
+query, its query count. The hub remembers the last line by peer address and
+app for up to 4096 pairs. After a restart or eviction a repeat without a match
+counts as `repeat-unknown`, and so does one whose quoted start differs from
+that line, which means the line it stands for was lost. Two identical lines
+are kept as two. Blank messages count as `empty`.
 
-### Storage
+The receiver runs on a thread and event loop of its own, because a slow page
+would otherwise hold up reading and the kernel's buffer would overflow. If it
+can't start (the port is taken, a wrong address in `allow`), the hub runs
+without it, and the log and the receiver's state say why. A connection from an
+address that is not allowed is closed at once.
 
-On the hub, in a separate database file from `state.db`, so log volume can't
-crowd out the rest. It gets its own `[retention]` setting and full-text
-search. SQLite FTS5 is the first candidate; it needs measuring at real
-volume.
+### Storage and loss counts
+
+Each UTC day of **receipt** has its own SQLite file in `[logs] dir` (by default
+`<data_dir>/logs`). Once an hour the writer removes expired days and their
+index rows. The default keeps today and 364 earlier days. Zero keeps all days.
+An unreadable day is set aside as `.damaged` for inspection. Hub backups
+exclude the day files and `index.db`. At 1.5 million lines a day, allow roughly
+105 GB a year for the day files at the measured 199 bytes a line, plus room
+for the index and free space.
+
+One thread writes up to 5000 lines or five seconds at a time, with one
+transaction per day file and one for the index. A failed write is retried
+with a growing wait. A day already written stays written if only the index
+failed. The 100,000-line queue counts overflow as `queue-full`. Below
+`min_free_gb` (default 2 GiB), the writer counts `disk-full` and stops adding
+lines until space returns. On shutdown it has ten seconds to flush. Counts it
+can't save go to the hub log.
+
+`index.db` keeps source addresses, first and last receipt, stored line and byte
+counts, hourly totals, DNS totals and drops by day, address and reason. A
+rolling count by second gives the last 24 hours across midnight. Refused
+senders count as `not-allowed`, with one bucket after 200 addresses. Linux
+reports UDP socket drops in `/proc/net/udp` without a sender, so `kernel`
+has address `unknown`. The receiver reports a missing counter, queue depth,
+file sizes, oldest day, damaged files and the last write error.
+
+Search reads day files newest first and merges overlapping sender times.
+It checks a phrase as quoted words in SQLite FTS5 followed by a literal
+substring check. The last word may be the start of a word; the middle of one
+is not found. A cursor breaks ties by day and row id. A three-second
+budget or an unreadable day leaves the result marked incomplete.
+
+**Unverified.** The parser was run over 39,000 real lines from an OPNsense 26.7
+firewall and an Unraid 7 server; every folded line matched the line before it.
+Still to check live: the UDP buffer the container gets, and the sender address
+seen through the container's port mapping.
+There is no count for UDP lost before the socket. A process crash can lose
+the current five-second batch in normal operation, or leave its lines ahead
+of its index. A backlog during a storage failure can span longer. SQLite
+WAL with synchronous NORMAL also leaves a power failure window.
+
+### Journals from hosts
+
+A host with a collector can send its systemd journal. It is off for each host
+until an administrator switches it on under Manage, and a host whose config has
+`[collector] journal = false` refuses. While it is on, the reply to an upload
+carries `journal` with that host's skip rules. The host then posts batches to
+the same address with the same token, as
+`application/vnd.daemonsight.journal+json`. They are requests of their own, so
+a backlog of logs can't delay or spoil an upload.
+
+- **Reading:** `journalctl --output=json --all` as a child process with fixed
+  arguments, up to 5,000 lines and 1 MiB a batch. Without `--all`, fields over
+  4096 bytes come as null (journalctl(1), `-o json`). Sent for each line: time,
+  identifier (or command name), unit, priority, transport and up to 8 KiB of
+  the message. The first read starts 24 hours back.
+- **A lost place is noticed.** `--after-cursor` with an entry the journal no
+  longer has starts somewhere near it and exits 0 (tried with systemd 257). So
+  the host asks for `--cursor`, which includes the entry, and checks that the
+  first one back is the one it asked for. If not, it goes on from the time of
+  the last line and reports a gap: an event on the host and a `journal-gap`
+  count.
+- **Confirmed means stored.** The hub answers `stored` only after the day file
+  and the index are written. Until then the host keeps its place and sends the
+  batch again. The host saves where a batch ends before sending it, and the
+  batch's id is a hash of its start and end, so the same batch has the same id
+  after a lost answer or a restart. `index.db` keeps the last id of each host
+  and does not store it twice. A hub that dies between the two files can store
+  one batch twice.
+- **Never counted as lost while the host has it:** a full disk, a slow disk, a
+  stopped receiver, or more than 2 million lines from one host in a UTC day.
+  The Manage page says which. The hub holds at most one batch per host in
+  memory. The writer takes turns between journals and syslog.
+- **Skip rules** (`[logs] skip`: host, unit, a literal text) are applied on the
+  host, so those lines are not sent, only counted. A program that logs a text
+  of several lines makes an entry of each. A line that follows a skipped one
+  from the same unit and process within 0.1 seconds, and does not look like the
+  start of a message, is skipped too. Lines with WARNING, ERROR, CRITICAL or
+  FATAL near the start, or a priority of warning or worse, are always sent.
+- **Whose lines:** the token decides. The source is the host's id and the
+  address is `host:<id>`, whatever a line says. Each line goes in the day file
+  of its own time, because a host can catch up after days away.
+
+### Checking DNS lookups
+
+With `[logs] enabled = true`, the hub downloads the two lists above over
+HTTPS from `raw.githubusercontent.com`. Every hub requests the same files
+with a generic User-Agent and checks for changes with the previous ETag and
+Last-Modified date. The comparison runs locally. The hub never sends a
+lookup to a list provider or asks a resolver about a name from the log.
+
+The disposable `<data_dir>/threats.db` holds the lists, download status,
+matches and check times. The hub replaces a list in one transaction.
+HaGeZi's file must have at least 100,000 distinct valid domains and at
+least 90% of its header count. The Sigma rule must have at least 100
+distinct valid domains in quoted list items under `detection`, before
+the two additions. A failed update leaves the last good copy in use.
+The hub retries after an hour. An HTTP 304 counts as a successful check.
+
+Each minute a worker reads new or updated Unbound counters from
+`index.db` in batches of 2,000 over a read-only connection. The last
+committed receipt sets the starting time for the next pass, so the
+worker can catch queries still in the writer's queue. Changes in the
+hourly DNS counts tell it which older days have folded repeats. On the first
+pass and after a list changes it checks the last 30 days, so an earlier
+visit can surface when a domain is listed later. A name matches itself
+or a parent with at least two labels. The most specific match counts
+once per list. Reading a daily counter again replaces its previous
+contribution. The rolling 24-hour count measures comparisons. Each
+pass counts a name once per day, source and client across query types.
+The hub records which lists it checked, so a missing check is distinct
+from a check with no matches.
+
+Each list raises one finding per source and client address. The hub
+compares the most recent peer address for that source with the addresses
+of enabled systems. It uses the system resolver for hostnames in the
+configured URLs. If none match, it uses the first enabled OPNsense
+firewall, then the first collector. An open finding stays on its host while
+the sender's system can't be told. A damaged `threats.db` is deleted and
+downloaded again.
+An acceptance covers the set of listed domains. Further lookups of the
+same domains keep the acceptance. A new domain brings the finding back.
+Matches expire 30 days after the last lookup. A failed read holds open
+findings. Turning off log collection closes the DNS findings on startup.
+
+A lookup alone does not prove infection. A page, an ad or a mail preview
+can cause one. Repeated requests at regular intervals can point to software
+running on the device.
+
+### Still planned
+
+The Logs page comes later. Other ideas follow.
 
 ### Finding problems
 
@@ -3623,8 +3769,7 @@ to the lines behind them.
 
 ### Open questions
 
-- Volume, and how long SQLite holds up.
-- What to keep and what to drop.
+- How the index grows over a full year of real queries.
 - The move from LogWard. Both can't listen on 514 at once, so point devices
   at the hub one at a time.
 - Whether the journal upload should be opt-in per host.

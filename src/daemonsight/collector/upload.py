@@ -30,7 +30,7 @@ import httpx
 
 from .. import db, full_version, homeban
 from ..config import Config
-from . import cutoff, remote_uninstall, remote_update
+from . import cutoff, journal, remote_uninstall, remote_update
 
 log = logging.getLogger("daemonsight.upload")
 
@@ -245,6 +245,7 @@ class Uploader:
         # Image ids whose package lists the hub's last reply asked for again, and when each was last asked for.
         self._resend: frozenset[str] = frozenset()
         self._asked_at: dict[str, float] = {}
+        self.journal = journal.Sender(self)
 
     def _hub_wants_lists(self, reply) -> None:
         """Note the image package lists the hub says it is missing (`docker_images_resend`, a short list of image ids), to send in
@@ -274,6 +275,7 @@ class Uploader:
             takes = data.get("takes") if isinstance(data.get("takes"), list) else []
             db.set_meta(self.conn, {"upload.takes": ",".join(s for s in ASK_FIRST if s in takes)})
             homeban.save(self.conn, homeban.clean(data.get("home")))
+            self.journal.asked(data.get("journal"))
             try:
                 cutoff.save(self.cfg.data_dir, cutoff.clean(data.get("cutoff")))
             except OSError as exc:
@@ -415,6 +417,7 @@ class Uploader:
         log.info("uploading to %s every %d s", self.cfg.upload.url, self.cfg.upload.interval)
         backoff = 0
         failing = False
+        sender = asyncio.create_task(self.journal.run(stop), name="journal")
         while not stop.is_set():
             delay = self.cfg.upload.interval
             try:
@@ -440,4 +443,6 @@ class Uploader:
                 await asyncio.wait_for(stop.wait(), timeout=delay)
             except asyncio.TimeoutError:
                 pass
+        sender.cancel()
+        await asyncio.gather(sender, return_exceptions=True)
         await self.client.aclose()

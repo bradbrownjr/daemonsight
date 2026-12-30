@@ -59,6 +59,8 @@ class CollectorConfig:
     # Let the hub uninstall DaemonSight from this host when an admin asks it to (Remove from hub, "Uninstall the
     # collector first"). false locks the host against it: the collector answers "refused". The hub can't change this.
     allow_remote_uninstall: bool = True
+    # Send this host's systemd journal when an admin switches that on at the hub. false: never. The hub can't change this.
+    journal: bool = True
 
 
 @dataclass
@@ -97,6 +99,19 @@ class HubConfig:
     # Largest upload accepted, before and after gzip.
     max_upload_mb: int = 8
     max_unpacked_mb: int = 48
+
+
+@dataclass
+class LogsConfig:
+    enabled: bool = False
+    listen: str = "0.0.0.0"
+    port: int = 5514
+    dir: str = ""
+    keep_days: int = 365
+    min_free_gb: float = 2
+    allow: list[str] = field(default_factory=list)
+    # Lines of a host's journal the host leaves out: {host, unit, contains}. See logs/journal.py.
+    skip: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -214,6 +229,7 @@ class Config:
     exposure: ExposureConfig = field(default_factory=ExposureConfig)
     upload: UploadConfig = field(default_factory=UploadConfig)
     hub: HubConfig = field(default_factory=HubConfig)
+    logs: LogsConfig = field(default_factory=LogsConfig)
     cve: CveConfig = field(default_factory=CveConfig)
     outside: OutsideConfig = field(default_factory=OutsideConfig)
     home: HomeConfig = field(default_factory=HomeConfig)
@@ -246,6 +262,10 @@ class Config:
     @property
     def db_path(self) -> Path:
         return Path(self.data_dir) / "state.db"
+
+    @property
+    def logs_dir(self) -> Path:
+        return Path(self.logs.dir) if self.logs.dir else Path(self.data_dir) / "logs"
 
     @property
     def cve_db_path(self) -> Path:
@@ -317,6 +337,10 @@ def load(path: str | os.PathLike | None = None) -> Config:
             _apply(cfg, _migrate(tomllib.load(fh)), "", seen)
     elif path:
         raise FileNotFoundError(candidate)
+    if not isinstance(cfg.logs.enabled, bool):
+        raise ValueError("[logs] enabled must be true or false")
+    if not isinstance(cfg.collector.journal, bool):
+        raise ValueError("[collector] journal must be true or false")
     if "collector.metrics_retention_hours" in seen:
         seen.add("retention.metrics_hours")   # the old name sets the same thing
     cfg.file_keys = frozenset(seen)
