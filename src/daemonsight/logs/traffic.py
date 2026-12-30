@@ -90,11 +90,10 @@ def _inside(address: str) -> str | None:
     return str(a) if not (a.is_global or a.is_loopback or a.is_multicast or a.is_unspecified) else None
 
 
-def blocked(msg: str, labels: dict) -> tuple[str, str, str, str] | None:
-    """(client, destination, port, protocol) of a new connection stopped by one of `labels`.
-    The fields are in OPNsense's scripts/filter/read_log.py. A client of "" means the log can't say which device."""
-    x = msg.split(",", 24)
-    if len(x) < 17 or x[3] not in labels or x[6] not in ("block", "reject"):
+def fields(x: list[str]) -> tuple[str, str, str, str] | None:
+    """(source, destination, port, protocol) of a firewall log line split at its commas, or None for a line that can't be read
+    or a leftover of a connection that is over. The fields are in OPNsense's scripts/filter/read_log.py."""
+    if len(x) < 17:
         return None
     if x[8] == "4" and len(x) >= 20:
         proto, src, dst, rest = x[16], x[18], x[19], x[20:]
@@ -103,14 +102,22 @@ def blocked(msg: str, labels: dict) -> tuple[str, str, str, str] | None:
     else:
         return None
     proto = proto.lower()
-    port = rest[1] if proto in ("tcp", "udp") and len(rest) > 1 and rest[1].isdigit() else ""
     if proto == "tcp" and (len(rest) < 4 or "S" not in rest[3] or "A" in rest[3]):
-        return None                     # a leftover of a connection that is over, not a new one
+        return None
+    return src, dst, rest[1] if proto in ("tcp", "udp") and len(rest) > 1 and rest[1].isdigit() else "", proto[:16]
+
+
+def blocked(msg: str, labels: dict) -> tuple[str, str, str, str] | None:
+    """(client, destination, port, protocol) of a new connection stopped by one of `labels`.
+    A client of "" means the log can't say which device."""
+    x = msg.split(",", 24)
+    if len(x) < 17 or x[3] not in labels or x[6] not in ("block", "reject") or not (f := fields(x)):
+        return None
     try:
-        dst = str(ip_address(dst))
+        dst = str(ip_address(f[1]))
     except ValueError:
         return None
-    return _inside(src) or "", dst, port, proto[:16]
+    return _inside(f[0]) or "", dst, *f[2:]
 
 
 def failed(msg: str, ts: float) -> tuple[str, str] | None:

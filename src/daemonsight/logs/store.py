@@ -8,8 +8,10 @@ import shutil
 import sqlite3
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -352,30 +354,60 @@ class _Where:
         return " AND ".join(self.clauses) or "1"
 
 
-def _filters(text, sources, kinds, max_severity):
+@dataclass(frozen=True)
+class Only:
+    """A choice that the other filters can't express: `test` gets a line's program and message.
+    `words` are in every line that passes, so the word index can narrow the search."""
+    app: str | None = None
+    words: str = ""
+    test: Callable[[str, str], bool] | None = None
+
+
+def _filters(text, sources, kinds, max_severity, only=None):
     """(what each line must satisfy, the condition for the word index, the same condition as a function of a message)"""
     plain, indexed, check = _Where(), _Where(), None
+    only = only or Only()
     for field, values in (("source", sources), ("kind", kinds)):
         if values:
             plain.add(f"{field} IN ({','.join('?' for _ in values)})", *values)
     if max_severity is not None:
         plain.add("severity <= ?", max_severity)
+    if only.app is not None:
+        plain.add("app = ?", only.app)
+    whole, last = re.findall(r"[^\W_]+", only.words), None
     if text:
         plain.add("instr(lower(msg), lower(?)) > 0", text)
+        words = re.findall(r"[^\W_]+", text)
+        if words and text[-1].isalnum():
+            # The last word may be the start of one ("weather" for weatherapi): FTS5 section 3.3, a prefix query.
+            last = words.pop()
+        whole += words
+    if whole or last:
         # SQLite FTS5 sections 3.1 and 4.6. No phrase positions. Intersect
         # quoted words, then check the literal text, including punctuation.
-        words = re.findall(r"[^\W_]+", text)
-        if words:
-            # The last word may be the start of one ("weather" for weatherapi): FTS5 section 3.3, a prefix query.
-            indexed.add("id IN (SELECT rowid FROM words WHERE words MATCH ?)",
-                        " AND ".join(f'"{word}"' for word in words) + ("*" if text[-1].isalnum() else ""))
-            *whole, last = [w.lower() for w in words]
-            prefix = text[-1].isalnum()
+        indexed.add("id IN (SELECT rowid FROM words WHERE words MATCH ?)",
+                    " AND ".join([f'"{w}"' for w in whole] + ([f'"{last}"*'] if last else [])))
+        need, start = {w.lower() for w in whole}, last.lower() if last else None
 
-            def check(msg):
-                got = {w.lower() for w in re.findall(r"[^\W_]+", msg)}
-                return got.issuperset(whole) and (any(w.startswith(last) for w in got) if prefix else last in got)
+        def check(msg):
+            got = {w.lower() for w in re.findall(r"[^\W_]+", msg)}
+            return got.issuperset(need) and (start is None or any(w.startswith(start) for w in got))
+    if only.test is not None:
+        plain.add("wanted(app, msg)")
     return plain, indexed, check
+
+
+def _teach(conn, only) -> None:
+    """Give SQLite the test of `only`. A line that breaks it is not a match."""
+    if only is None or only.test is None:
+        return
+
+    def wanted(app, msg):
+        try:
+            return bool(only.test(app, msg))
+        except Exception:
+            return False
+    conn.create_function("wanted", 2, wanted, deterministic=True)
 
 
 def _in_day(conn, when: _Where, plain: _Where, indexed: _Where, check, severe: bool, limit: int):
@@ -425,11 +457,11 @@ def _with_lines(directory: Path, sources, kinds) -> set[str] | None:
 
 
 def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max_severity=None,
-           limit=100, before=None) -> dict:
+           limit=100, before=None, only: Only | None = None) -> dict:
     """Search [since, until) by sender time. Pass the returned cursor as before.
     A timeout or unreadable day means results may be incomplete."""
     deadline = time.monotonic() + SEARCH_SECONDS
-    plain, indexed, check = _filters(text.strip(), sources, kinds, max_severity)
+    plain, indexed, check = _filters(text.strip(), sources, kinds, max_severity, only)
     present = _with_lines(Path(dir), sources, kinds)
     rows = []
     errors = []
@@ -469,6 +501,7 @@ def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max
         try:
             with closing(_reader(Path(dir) / f"{date}.db")) as conn:
                 conn.set_progress_handler(expired, 1000)
+                _teach(conn, only)
                 severe = max_severity is not None and max_severity <= WORTH_A_LOOK and conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE name='line_severe'").fetchone() is not None
                 rows.extend(dict(row, day=date) for row in _in_day(conn, when, plain, indexed, check, severe, limit))
@@ -483,3 +516,43 @@ def search(dir: Path, text="", since=None, until=None, sources=(), kinds=(), max
             break
     cursor = key(rows[-1]) if len(rows) == limit else None
     return dict(rows=rows, cursor=cursor, timed_out=timed_out, reached=date if timed_out else None, errors=errors, stopped_early=timed_out or bool(errors))
+
+
+def each(dir: Path, status: dict, since: float, until: float, text="", sources=(), kinds=(), max_severity=None, only: Only | None = None):
+    """Every matching line in [since, until), day by day from the newest, for counting. `status` gets `reached`, the day it had
+    to stop in after SEARCH_SECONDS, and `errors`, the days that can't be read."""
+    deadline = time.monotonic() + SEARCH_SECONDS
+    plain, indexed, check = _filters(text.strip(), sources, kinds, max_severity, only)
+    present = _with_lines(Path(dir), sources, kinds)
+    status.update(reached=None, errors=[])
+    for date in _days(Path(dir)):
+        try:
+            start = datetime.fromisoformat(date).replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            status["errors"].append(date)
+            continue
+        if start - 86400 >= until or (present is not None and date not in present):
+            continue
+        if start + 172800 <= since:
+            break
+        try:
+            with closing(_reader(Path(dir) / f"{date}.db")) as conn:
+                conn.set_progress_handler(lambda: time.monotonic() >= deadline, 1000)
+                _teach(conn, only)
+                # With a word to look up, the + keeps SQLite off the time index: one lookup a line of the whole period.
+                first, when = (f"{indexed} AND ", "+ts") if indexed.clauses else ("", "ts")
+                if max_severity is not None and max_severity <= WORTH_A_LOOK:
+                    first = f"severity <= {WORTH_A_LOOK} AND {first}"           # lets SQLite use line_severe
+                n = 0
+                for row in conn.execute(f"SELECT ts,source,kind,app,severity,msg FROM line WHERE {first}{plain} AND {when} >= ? AND {when} < ?",
+                                        (*indexed.args, *plain.args, since, until)):
+                    n += 1
+                    if n % 1000 == 0 and time.monotonic() >= deadline:
+                        status["reached"] = date
+                        return
+                    yield row
+        except sqlite3.DatabaseError as exc:
+            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT or time.monotonic() >= deadline:
+                status["reached"] = date
+                return
+            status["errors"].append(date)

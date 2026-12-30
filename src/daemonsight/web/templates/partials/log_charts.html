@@ -1,0 +1,82 @@
+{% from "_macros.html" import info_button, info_panel %}
+{# The charts of the Logs page and what they are made of. Refreshed by itself once a minute; app.js holds that while somebody uses it. #}
+{% macro when(x, cls="") %}<time datetime="{{ x['from'] }}" data-ds-until="{{ x.to }}"{% if cls %} class="{{ cls }}"{% endif %}>{{ x.text }}</time>{% endmacro %}
+<div id="log-charts"{% if g.live or g.waiting %} hx-get="{{ g.self }}" hx-trigger="every {{ g.every }}s" hx-swap="outerHTML"{% endif %}>
+<section class="card mb-4" id="activity" aria-labelledby="activity-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="activity-title">Activity{{ info_button("activity-info", "How to use the charts") }}</h2>
+    {{ info_panel("activity-info", "How to use the charts", "Search and the charts narrow everything down to the list of lines. Choose a bar, or drag across several, to see only that time. Zoom in then draws that time in finer steps. With the keyboard, the arrow keys move along the bars. New lines are counted within about a minute. Search finds lines that hold the text exactly as typed, upper or lower case. The start of the last word is enough: weath finds weather. The middle of a word is not found.") }}</div>
+  <div class="card-body">
+    <form method="get" action="/logs#activity" class="ds-logform" id="log-form" role="search" hx-preserve="true">{% if r.raw %}<input type="hidden" name="raw" value="1">{% endif %}{% for k, x in r.pick.items() %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}
+      <div class="ds-logform-q"><label class="form-label" for="log-q">Text</label><input type="search" class="form-control" id="log-q" name="q" value="{{ r.f.q }}" maxlength="200" autocomplete="off" spellcheck="false"></div>
+      <div><label class="form-label" for="log-from">System</label><select class="form-select" id="log-from" name="from"><option value="">All systems</option>{% for n in r.sources %}<option{% if n == r.f['from'] %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="log-kind">Kind</label><select class="form-select" id="log-kind" name="kind"><option value="">Any kind</option>{% for k, t in KINDS.items() %}<option value="{{ k }}"{% if k == r.f.kind %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="log-level">Level</label><select class="form-select" id="log-level" name="level">{% for k, t in LEVELS.items() %}<option value="{{ k }}"{% if k == r.f.level %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="log-period">Period</label><select class="form-select" id="log-period" name="period">{% for k, t in PERIODS.items() %}<option value="{{ k }}"{% if k == r.f.period %} selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></div>
+      <div class="ds-logform-go"><button class="btn btn-primary w-100" type="submit">Search</button></div>
+    </form>
+    {% if g.chips %}<ul class="ds-chips" aria-label="Narrowed to">
+      {% for x in g.chips %}<li><span class="ds-chip-text">{% if x['from'] %}{{ when(x) }}{% else %}{{ x.text }}{% endif %}{% if x.more %}<span class="text-secondary small d-block">{{ x.more }}</span>{% endif %}</span>
+        {% if x.zoom %}<a class="btn btn-sm" href="{{ x.zoom }}">Zoom in</a>{% endif %}<a class="btn btn-sm" href="{{ x.off }}" aria-label="Remove: {{ x.text }}">Remove</a></li>{% endfor %}
+    </ul>{% endif %}
+  </div>
+  <div class="card-body border-top">
+    {% for n in g.note %}<p class="mb-2"><strong>{{ n }}</strong></p>{% endfor %}
+    {% if g.waiting %}<p class="text-secondary mb-0">The stored lines are being counted. The charts appear here in about a minute.</p>
+    {% else %}
+    {% for c in g.charts %}
+    <figure class="ds-chart" data-ds-chart="{{ g.pattern }}">
+      <figcaption><strong>{{ c.title }}</strong> <span class="text-secondary">{% if c.part is not none %}{{ c.part }} of {% endif %}{{ c.total }}</span></figcaption>
+      <div class="ds-chart-row">
+        <svg class="ds-chart-axis" height="{{ 144 if c.ticks else 126 }}" aria-hidden="true">{% for a in c.axis %}<text x="48" y="{{ a.y + 4 }}" text-anchor="end">{{ a.text }}</text>{% endfor %}</svg>
+        <svg class="ds-chart-plot" height="{{ 144 if c.ticks else 126 }}" role="group" aria-label="{{ c.title }} over time">
+          {% for a in c.axis %}<line x1="0" x2="100%" y1="{{ a.y }}" y2="{{ a.y }}" class="{{ 'ds-chart-base' if loop.last else 'ds-chart-grid' }}"/>{% endfor %}
+          <svg width="100%" height="120">
+            {% for b in c.bars %}{% if b.any %}<a href="{{ b.url }}" class="ds-bar{{ ' ds-bar-out' if b.out }}" data-a="{{ b.a }}" data-b="{{ b.b }}" data-n="{{ b.n }}" data-bad="{{ b.bad }}" aria-label="{{ b.utc }}: {{ b.n }} lines{% if c.tone == 'all' %}, {{ b.bad }} errors and warnings{% endif %}"><rect class="ds-bar-hit" x="{{ b.hx }}" width="{{ b.hw }}" y="0" height="120"/><rect class="ds-bar-{{ c.tone }}" x="{{ b.x }}" width="{{ b.w }}" y="{{ b.y }}" height="{{ b.h + 4 }}" rx="3"/></a>
+            {% else %}<g class="ds-bar" data-a="{{ b.a }}" data-b="{{ b.b }}" data-n="0" data-bad="0"><rect class="ds-bar-hit" x="{{ b.hx }}" width="{{ b.hw }}" y="0" height="120"/></g>{% endif %}{% endfor %}
+          </svg>
+          {% for t in c.ticks %}<text x="{{ t.x }}" y="139" text-anchor="middle" data-ds-tick="{{ 'day' if t.day else 'time' }}" data-ds-at="{{ t.iso }}"{% if t.odd %} class="ds-tick-odd"{% endif %}>{{ t.text }}</text>{% endfor %}
+        </svg>
+      </div>
+    </figure>
+    {% endfor %}
+    {% if g.none %}<p class="text-secondary mb-0{{ ' mt-2' if g.charts }}">{{ g.none }}</p>{% endif %}
+    {% if g.charts %}<div class="text-secondary small mt-2 ds-js-only">Choose a bar<span class="ds-mouse">, or drag across several,</span> to see only that time below.</div>
+    <details class="ds-hold small mt-2"><summary>The numbers as a table</summary>
+      <div class="table-responsive ds-chart-table"><table class="table table-sm"><thead><tr><th>From</th><th class="text-end">Lines</th><th class="text-end">Errors and warnings</th></tr></thead>
+        <tbody>{% for x in g.table %}<tr><td><time datetime="{{ x['from'] }}" data-ds-local>{{ x.utc }}</time></td><td class="text-end">{{ x.n }}</td><td class="text-end">{{ x.bad }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+    {% endif %}
+  </div>
+</section>
+
+{% if not g.waiting and g.show_problems and (g.problems or g.once) %}
+<section class="card mb-4" id="problems" aria-labelledby="problems-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="problems-title">Repeated problems{{ info_button("problems-info", "How problems are counted") }}</h2>
+    {{ info_panel("problems-info", "How problems are counted", "Errors and warnings that say the same thing count as one problem. Numbers and addresses on the internet are left out when they are compared, addresses on your own network are not. Choose a problem to see when it happened, which addresses are in it and its lines. New means it was not seen before the time shown.") }}</div>
+  {% if g.problems %}
+  <div class="table-responsive"><table class="table table-vcenter card-table ds-problems">
+    <thead><tr><th>Problem</th><th>When</th><th class="text-end">Lines</th><th>Last</th></tr></thead>
+    <tbody>{% for x in g.problems %}<tr>
+      <td data-label="Problem"><a href="{{ x.url }}">{{ x.text }}</a>{% if x.new %} <span class="badge bg-azure-lt">New</span>{% endif %}<div class="text-secondary small">{{ x.who }}{% if x.app %} · {{ x.app }}{% endif %}{% if x.detail %} · {{ x.detail }}{% endif %}</div></td>
+      <td data-label="When"><svg class="ds-minibars" height="24" aria-hidden="true">{% for b in x.bars %}<rect class="ds-bar-bad" x="{{ b.x }}" width="{{ b.w }}" y="{{ b.y }}" height="{{ b.h }}"/>{% endfor %}<line x1="0" x2="100%" y1="23.5" y2="23.5" class="ds-chart-base"/></svg></td>
+      <td class="text-end" data-label="Lines">{{ x.n }}</td>
+      <td data-label="Last" class="text-nowrap"><time datetime="{{ x.last }}" data-ds-clock>{{ x.ago }}</time></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if g.more or g.once or g.cut %}<div class="card-footer d-flex flex-wrap align-items-center gap-2 text-secondary small">
+    <span>{% if g.cut %}The {{ g.problems|length }} most frequent of {{ g.total }}. {% endif %}{% if g.once %}{{ g.once }} other{{ 's' if g.once != 1 }} {{ 'were' if g.once != 1 else 'was' }} logged once.{% endif %}</span>{% if g.more %}<a class="btn btn-sm ms-auto" href="{{ g.more }}">Show all {{ g.total }}</a>{% endif %}</div>{% endif %}
+</section>
+{% endif %}
+
+{% if g.lists %}
+<section class="card mb-4" id="busiest" aria-labelledby="busiest-title">
+  <div class="card-header"><h2 class="card-title" id="busiest-title">{{ 'Busiest' if g.show_problems else 'Behind it' }}</h2></div>
+  <div class="card-body ds-ranks">
+    {% for l in g.lists %}<div>
+      <h3>{{ l.title }}</h3>
+      <ul>{% for x in l.rows %}<li><{{ 'a' if x.url else 'div' }}{% if x.url %} href="{{ x.url }}"{% endif %} class="ds-rank"><span>{{ x.text }}{% if x.more %}<small>{{ x.more }}</small>{% endif %}</span><span>{{ x.n }}</span><svg height="6" aria-hidden="true"><rect class="ds-bar-all" width="{{ x.w }}%" height="6"/></svg></{{ 'a' if x.url else 'div' }}></li>{% endfor %}</ul>
+      {% if l.note %}<p class="text-secondary small mb-0">{{ l.note }}</p>{% endif %}
+    </div>{% endfor %}
+  </div>
+</section>
+{% endif %}
+</div>
