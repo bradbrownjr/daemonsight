@@ -12,7 +12,11 @@ Thresholds, and where they come from:
   (`GET .../statistics/latest`, `lastHeartbeatAt`). Own choice for the default (the owner's). A gateway or an access point
   is High, a switch or other device Medium.
 * Firmware update: `firmwareUpdatable` is a flag. Low; Medium once the hub has seen it waiting for 30 days. Own choice.
-  The API names no target version, so the finding cannot list the CVEs the update fixes (see CVE_NOTE).
+  The API names no target version, so this finding cannot list the CVEs the update fixes; `unifi.cves` lists the CVEs of the
+  version that runs.
+* CVEs: `unifi.cves`, one finding per kind of software (UniFi OS, UniFi Network, access points, switches, gateway) whose version is in
+  the affected range of a CVE record of Ubiquiti's. Severity and deadline as remote/unifi_cves.py says. `unifi.os_unchecked` (Low): the
+  controller runs UniFi OS and its version is not known, so its CVEs are not checked.
 * Open Wi-Fi: an enabled network with the security type OPEN and no hotspot portal. A hotspot portal (CAPTIVE_PORTAL or
   PASSPOINT) marks a guest network, the only guest marker the API has.
 * Gateway: an enabled firewall policy that allows traffic from the External zone to another zone and is not one of
@@ -26,16 +30,16 @@ from __future__ import annotations
 
 import re
 
-from ..findings import Finding, anchor, digest
-from . import unifi
+from ..cve import match, ubiquiti
+from ..findings import Finding, anchor, digest, held
+from . import unifi, unifi_cves
 
 UPDATE_MEDIUM_DAYS = 30
 LISTED = 12
 DEFAULT_OFFLINE_HOURS = 2.0
 
-CVE_NOTE = ("DaemonSight can't list the CVEs these updates fix. The UniFi API says only that an update exists, not which "
-            "version it brings, and Ubiquiti publishes its security advisories as web pages with no feed or API to match "
-            "against. Read the release notes (community.ui.com/releases) before you update.")
+CVE_NOTE = ("The UniFi API says only that an update exists, not which version it brings. CVEs in the firmware that runs now are a "
+            "finding of their own. Read the release notes (community.ui.com/releases) before you update.")
 
 
 def steps(*lines: str) -> str:
@@ -62,10 +66,29 @@ def wifi_anchor(n: dict) -> str:
 
 HOWTO_UPDATE = steps(
     "In the UniFi Network app open Devices: a device with a firmware update shows Update Available",
-    "Read the release notes first (community.ui.com/releases). DaemonSight cannot say which security fixes are in an update",
+    "Read the release notes first (community.ui.com/releases). DaemonSight cannot say which version the update brings",
     "Update an access point or switch off hours: it restarts and drops what is connected to it. Update a gateway last, in a quiet window",
     "DaemonSight sends no update command; the API's upgrade action is a write and the key should not be able to do it",
     "If you are holding an update back on purpose, accept this finding with a note. It comes back when the set of waiting updates changes")
+HOWTO_CVES = {
+    "os": ("Back up first: UniFi OS, Settings, Control Plane, Backups. Keep a copy somewhere else",
+           "On a console, install the update from UniFi OS, Settings, Control Plane, Updates",
+           "For UniFi OS Server in a container, look at the image's own page before you change the tag or press Update: check that it has the "
+           "version you need, and how to move your data. A move from UniFi OS 5 to 6 can need a backup and a restore",
+           "If the newest version has no image yet, a lower one from the list in this finding fixes part of the CVEs"),
+    "os-container": ("Back up first: UniFi OS, Settings, Control Plane, Backups. Keep a copy somewhere else, and copy the container's data folder",
+                     "Look at the image's own page before you change the tag or press Update: check that it has the version you need, and how to "
+                     "move your data. A move from UniFi OS 5 to 6 can need a backup and a restore",
+                     "If the newest version has no image yet, a lower one from the list in this finding fixes part of the CVEs"),
+    "network": ("Back up first: UniFi Network, Settings, Control Plane, Backups. Keep a copy somewhere else",
+                "Update UniFi Network from UniFi OS, Settings, Control Plane, Updates, or the way you installed it"),
+    "": ("In the UniFi Network app open Devices and update the devices named here off hours: each one restarts and drops what is connected to it",),
+}
+HOWTO_UNCHECKED = steps(
+    "Look up the version yourself: UniFi OS, Settings, Control Plane. Compare it with Ubiquiti's bulletins (community.ui.com/releases, search for Security Advisory Bulletin)",
+    "For UniFi OS Server in a container on Unraid, add that Unraid system on the Hosts page at the same address as this controller, with its Docker reader: the image's label then gives the version",
+    "The controller, its access points and switches are still checked: the Overview page lists what is and what isn't",
+    "If you follow Ubiquiti's bulletins yourself, accept this finding with a note")
 HOWTO_OFFLINE = steps(
     "Open Devices and find this device: check its power, its cable and its PoE port first",
     "A device that is on but shows Offline may have lost its path to the controller (a changed VLAN or inform address). Adoption: https://help.ui.com/hc/en-us/articles/360012622613",
@@ -176,8 +199,78 @@ def gateway_rules(gw: dict | None) -> list[Finding]:
     return out
 
 
-def evaluate(inputs: dict[str, dict | None], now: float, offline_hours: float = DEFAULT_OFFLINE_HOURS) -> list[Finding]:
-    """`inputs` maps info, devices, wifi and gateway to each source's latest data (None when it can't be read)."""
+def _cves_word(n: int) -> str:
+    return f"{n} CVE{'' if n == 1 else 's'}"
+
+
+def _cut(text: str, limit: int = 170) -> str:
+    """The start of a CVE's text, cut between two words."""
+    t = text.rstrip(". ")
+    return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def cve_rules(cv: dict | None, prior: dict | None = None) -> list[Finding]:
+    """`cv` is `unifi_cves.load`. While something has not been read or matched yet, its open finding stays as it is: a finding that
+    is not emitted is resolved, which would say "fixed"."""
+    if not cv or cv["state"] == "off":
+        return []
+    keep = lambda key: [f for f in (held(prior, "unifi.cves", key), held(prior, "unifi.os_unchecked", key)) if f]  # noqa: E731
+    if cv["state"] != "ok":
+        return [f for _r, key in sorted({("", k[1]) for k in prior or {} if k[0] in ("unifi.cves", "unifi.os_unchecked")}) for f in keep(key)]
+    out: list[Finding] = []
+    groups: dict[str, list[dict]] = {}
+    for i in cv["items"]:
+        groups.setdefault(i["key"], []).append(i)
+    for key, items in groups.items():
+        if any(i["reading"] for i in items):
+            out += keep(key)
+            continue
+        if key == "os" and not items[0]["version"]:
+            why = items[0]["why"]
+            out.append(Finding("unifi.os_unchecked", key, "low", "This controller's UniFi OS version isn't known, so its CVEs aren't checked",
+                               f"{why[:1].upper()}{why[1:]}. Flaws in UniFi OS are not reported for this controller until its version is known.",
+                               "/#versions", None, f"{items[0]['label']}:{why}"[:300], HOWTO_UNCHECKED))
+        hit = [i for i in items if i["cves"]]
+        if not hit:
+            continue
+        cves = {c["cve"]: c for i in reversed(hit) for c in i["cves"]}
+        ranked = sorted(cves.values(), key=lambda c: (c["days"] is None, c["days"] or 0, unifi_cves.priority.sort_key(c)))
+        n, kev, worst = len(ranked), sum(1 for c in ranked if c["kev"]), ranked[0]
+        newest = max((i["newest"] for i in hit if i["newest"]), key=ubiquiti.vkey, default="")
+        versions = sorted({i["version"] for i in hit}, key=ubiquiti.vkey)
+        label = hit[0]["label"]
+        title = f"{label} {', '.join(versions[:3])} has {_cves_word(n)}" + (f" ({kev} known exploited)" if kev else "")
+        title += f", fixed in {newest}" if newest else ""
+        lead, why = match.finding_text(worst, unifi_cves.EXPOSURE.why)
+        if worst["floor"]:
+            lead = (f"Fix within {worst['days']} days, set by {worst['cve']}: Ubiquiti rates it Critical (CVSS {worst['cvss_score']:g}) and CISA hasn't "
+                    "rated it yet, so DaemonSight treats it as High until CISA does.")
+            why = [lead + " This is DaemonSight's own rule, outside CISA's table"] + why[1:]
+        devs = sorted({d for i in hit for d in i["devices"]})
+        about = f" Most urgent, {worst['cve']}: {_cut(worst['descr'], 300)}." if worst["descr"] else ""
+        steps_ = unifi_cves.steps_by_version(ranked)
+        plan = f" Updating to {newest} fixes all {n}." if newest and len(steps_) == 1 and steps_[0][1] == n else ""
+        if len(steps_) > 1:
+            part = [f"{v} fixes {k}" for v, k in steps_[:-1]][-3:]
+            plan = f" Updating to {' and to '.join(part)} of them; {steps_[-1][0]} fixes " + (f"all {n}." if steps_[-1][1] == n else f"{steps_[-1][1]}.")
+        unnamed = sum(1 for c in ranked if not c["fixed"])
+        detail = (f"{lead} Ubiquiti's CVE records list {'this version' if len(versions) == 1 else 'these versions'} as affected"
+                  + (f", on {', '.join(devs[:LISTED])}" + (f" and {len(devs) - LISTED} more" if len(devs) > LISTED else "") if devs else "")
+                  + f".{plan}" + (f" {unnamed} of the records name no fixed version." if unnamed else "") + about)
+        todo = HOWTO_CVES.get(key, HOWTO_CVES[""])
+        if key == "os" and hit[0]["source"].startswith("the image label"):
+            todo = HOWTO_CVES["os-container"]
+        howto = steps(f"The Versions and CVEs card on this controller's Overview page lists {'it' if n == 1 else 'them all'}, each with the version that fixes it",
+                      *todo, "This finding goes away at the hub's next look after the update", *why)
+        out.append(Finding("unifi.cves", key, worst["severity"], title[:300], detail[:3900], "/#versions", None,
+                           digest([*versions, *sorted(cves)]), howto, deadline_days=worst["days"]))
+    return out
+
+
+def evaluate(inputs: dict[str, dict | None], now: float, offline_hours: float = DEFAULT_OFFLINE_HOURS, cves: dict | None = None,
+             prior: dict | None = None) -> list[Finding]:
+    """`inputs` maps info, devices, wifi and gateway to each source's latest data (None when it can't be read). `cves` is
+    `unifi_cves.load` (None without the hub's config: no CVE finding is made). `prior` maps (rule, key) to the open findings."""
     dev = inputs.get("devices")
     return (firmware_rules(dev, now) + offline_rules(dev, now, offline_hours) + pending_rules(dev)
-            + wifi_rules(inputs.get("wifi")) + gateway_rules(inputs.get("gateway")))
+            + wifi_rules(inputs.get("wifi")) + gateway_rules(inputs.get("gateway")) + cve_rules(cves, prior))

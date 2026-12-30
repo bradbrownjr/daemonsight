@@ -42,9 +42,17 @@ These apply to every page. Owner rules, kept as written.
   Without JavaScript it stays visible. It belongs to the same form and the same Save button; any
   other action on it posts that form elsewhere with `formaction`, never a
   nested form.
+- **One line first.** A finding shows its title, the date to fix it by and one
+  line of at most 170 characters, ideally what fixes it. Everything else is in "Details",
+  as bullets, with a list of names as a real list. "What to do" holds only
+  actions; the reasons for a deadline are in Details. One level of folding, no
+  more. `web/entry.py` makes this from the text a rule wrote, and nothing is
+  dropped. (NN/g: [text scanning patterns](https://www.nngroup.com/articles/text-scanning-patterns-eyetracking/),
+  [scannable writing](https://www.nngroup.com/articles/concise-scannable-and-objective-how-to-write-for-the-web/),
+  [progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/).)
 - **Steps fold.** A finding's "What to do" steps are folded behind their
   label, with a solid arrow after it that turns down when open
-  (`howto_block` in `_macros.html`), so a list of findings stays short.
+  (`entry_block` in `_macros.html`), so a list of findings stays short.
   Printing opens them all, and they fold again afterwards (`app.js`).
 - **Field help.** One or two short sentences under the control; the default and
   allowed range go on the line below.

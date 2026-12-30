@@ -20,7 +20,7 @@ from .. import db, hub, settings
 from ..config import Config
 from ..findings import Finding, digest
 from ..remote import github, github_rules
-from . import advisories, alpine, exposure, feeds, match, opnsense, priority, priority_fetch, records, store, ubuntu
+from . import advisories, alpine, exposure, feeds, match, opnsense, priority, priority_fetch, records, store, ubiquiti, ubuntu
 
 log = logging.getLogger("daemonsight.cve")
 
@@ -93,6 +93,12 @@ def _opnsense_plans(conn) -> tuple[dict[str, dict], dict[str, dict], set[str]]:
             fws[r["host"]] = d
             series.update(w)
     return out, fws, series
+
+
+def _unifi_plans(conn) -> dict[str, list[dict]]:
+    """system id -> what each enabled UniFi system runs, with its version (remote/unifi_cves.py)."""
+    from ..remote import unifi_cves
+    return unifi_cves.plans(conn)
 
 
 def _pending_names(conn, host: str) -> set[str]:
@@ -169,6 +175,7 @@ class Chore:
         every = {**invs, **imgs}
         opn, opn_fws, opn_series = _opnsense_plans(self.state)
         opn_series = sorted(opn_series)
+        uis = _unifi_plans(self.state)
         releases = {i["codename"] for i in every.values() if match.release_of(i)}
         alpine_releases = {i["release"] for i in imgs.values() if i.get("backend") == "apk" and i.get("release")}
         # Ubuntu: a file per release; kernel rows are kept only for the flavors the hub's own hosts run (see feeds.load_ubuntu).
@@ -205,6 +212,9 @@ class Chore:
                 await self._resolve_advisories(conn, [*opn.values(), *unseen.values()], now)
             opn_gen = (f"{match.MATCH_VERSION}:opn:{opn_row['changed_at'] if opn_row else None}:{','.join(sorted(opn_loaded))}:"
                        f"{advisories.generation(conn)}")
+            ui_changed = await self._refresh_ubiquiti(conn, bool(uis), now)
+            ui_gen = f"{match.MATCH_VERSION}:{ubiquiti.generation(conn)}"
+            ui_ready = ubiquiti.counts(conn)["read"] > 0
             matched = {r["host"]: r for r in conn.execute("SELECT * FROM matched")}
         finally:
             conn.close()
@@ -221,6 +231,13 @@ class Chore:
             h not in matched or matched[h]["inv_hash"] != opnsense.plan_hash(p) or matched[h]["gen"] != opn_gen)}
         if opn_todo:
             await asyncio.to_thread(self._match_opnsense, opn_todo, opn_gen)
+        # A UniFi controller is matched against Ubiquiti's CVE records when they or what it runs change.
+        ui_todo = {h: items for h, items in uis.items() if ui_ready and (
+            (m := matched.get(ubiquiti.pseudo_host(h))) is None or m["inv_hash"] != ubiquiti.plan_hash(items) or m["gen"] != ui_gen)}
+        if ui_todo:
+            await asyncio.to_thread(self._match_unifi, ui_todo, ui_gen)
+        if ui_changed or ui_todo:
+            log.info("Ubiquiti CVEs: %s", ui_gen)
         # The CVEs of a GitHub system's open Dependabot alerts: nothing to match, only listed so that their data is kept.
         hubs = _github_cves(self.state)
         gh_todo = {h: c for h, c in hubs.items() if github_rules.pseudo_host(h) not in matched
@@ -230,11 +247,34 @@ class Chore:
         if changed:
             self.dirty = True
         # Hosts that are gone (revoked) leave rows behind; drop them.
-        await asyncio.to_thread(self._forget, set(every) | set(opn) | set(unseen) | {github_rules.pseudo_host(h) for h in hubs})
+        await asyncio.to_thread(self._forget, set(every) | set(opn) | set(unseen) | {ubiquiti.pseudo_host(h) for h in uis} | {github_rules.pseudo_host(h) for h in hubs})
         await self._fetch_records(now)
         await self._findings(invs, now)
         await self._docker_findings(now)
         self._github_findings(now)
+
+    async def _refresh_ubiquiti(self, conn, wanted: bool, now: float) -> bool:
+        """Ubiquiti's CVE list and records, only while the hub reads a UniFi system; dropped when there is none."""
+        try:
+            if not wanted:
+                return ubiquiti.drop(conn)
+            return await ubiquiti.refresh(conn, now, self.cfg.cve.refresh_hours, self.client)
+        except Exception as exc:
+            log.exception("Ubiquiti CVE refresh failed")
+            conn.execute("UPDATE feed SET checked_at = ?, status = 'error', detail = ? WHERE name = ?",
+                         (now, f"Unexpected error: {type(exc).__name__}", ubiquiti.NAME))
+            return False
+
+    def _match_unifi(self, todo: dict[str, list[dict]], gen: str) -> None:
+        conn = self.factory()
+        try:
+            for system, items in todo.items():
+                try:
+                    ubiquiti.match_host(conn, system, items, gen)
+                except Exception:
+                    log.exception("CVE matching failed for %s", system)
+        finally:
+            conn.close()
 
     def _list_github(self, todo: dict[str, list[str]]) -> None:
         conn = self.factory()
@@ -430,6 +470,7 @@ class Chore:
             stale = feeds.stale_feeds(conn, now)
             titles = {n: f.title for n, f in feeds.FEEDS.items()}
             titles[feeds.OPNSENSE_NAME] = feeds.OPNSENSE_FEED.title
+            titles[ubiquiti.NAME] = ubiquiti.TITLE
             for name, _age in stale:
                 if name.startswith(feeds.ALPINE_PREFIX):
                     titles[name] = feeds.alpine_title(name)

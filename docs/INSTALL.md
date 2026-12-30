@@ -604,6 +604,7 @@ tracker. It needs outbound HTTPS, nothing inbound, to:
 | `epss.empiricalsecurity.com` | EPSS scores, from FIRST | 3 MB |
 | `www.cisa.gov` | CISA's Known Exploited Vulnerabilities list | 0.2 MB |
 | `cveawg.mitre.org` | CISA's SSVC rating of each CVE a host or image matches (the CVE Services record), one request per CVE, asked again after 7 days | 5 to 100 KB each |
+| `services.nvd.nist.gov` | The list of Ubiquiti's CVEs, every 6 hours, only while a UniFi system is enabled; `cveawg.mitre.org` then gives each one's record (about 160 the first time) | 0.6 MB for the list |
 | `codeload.github.com` | The OPNsense project's changelog (a tarball of github.com/opnsense/changelog), only while an OPNsense firewall is enabled | 0.6 MB |
 | `www.freebsd.org` | The CVE ids of a FreeBSD security advisory the changelog names (one small file each, asked for once), only for a release a firewall needs | 6 KB each |
 | `raw.githubusercontent.com` | The prioritisation table the DaemonSight repository publishes (two small JSON files, once a week; Settings, Security checks tab, CVE checks, "Fetch prioritisation table updates from the DaemonSight repository") | 20 KB |

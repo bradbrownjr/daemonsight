@@ -51,7 +51,7 @@ HEAD_WORDS = {"deadline_passed": "past deadline", "deadline_soon": "due soon", "
 # How the title of a CVE finding says that a CVE is on CISA's exploited list (cve/match.py and remote/github_rules.py; remote/docker_images.py
 # and remote/opnsense_cves.py), and the rules whose titles are read for it: other titles can hold text from the outside.
 KEV_MARKS = ("(CISA KEV)", " known exploited")
-KEV_RULES = ("cve.", "github.alert", "docker.image_cves", "opnsense.updates")
+KEV_RULES = ("cve.", "github.alert", "docker.image_cves", "opnsense.updates", "unifi.cves")
 
 
 def rank(sev: str) -> int:

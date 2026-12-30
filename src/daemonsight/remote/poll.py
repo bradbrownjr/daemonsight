@@ -199,9 +199,12 @@ def unifi_inputs(conn, host: str) -> dict[str, dict | None]:
 
 
 def unifi_rules_evaluate(conn, host: str, now: float, cfg: Config | None = None) -> list[Finding]:
-    from . import unifi_rules
-    hours = settings.effective(cfg, conn).remote.unifi_offline_hours if cfg is not None else unifi_rules.DEFAULT_OFFLINE_HOURS
-    return unifi_rules.evaluate(unifi_inputs(conn, host), now, hours)
+    """`cfg` lets the CVEs of what the system runs (matched by the CVE chore) in; without it there is no CVE finding."""
+    from . import unifi_cves, unifi_rules
+    if cfg is None:
+        return unifi_rules.evaluate(unifi_inputs(conn, host), now)
+    return unifi_rules.evaluate(unifi_inputs(conn, host), now, settings.effective(cfg, conn).remote.unifi_offline_hours,
+                                unifi_cves.load(cfg, conn, host), open_findings(conn, host, ("unifi.cves", "unifi.os_unchecked")))
 
 
 def opnsense_inputs(conn, host: str) -> dict[str, dict | None]:

@@ -275,6 +275,6 @@ def test_a_database_from_before_the_table_still_reads(tmp_path):
     assert got[0]["automatable"] is None and got[0]["impact"] is None and got[0]["cvss_score"] is None
     r.close()
     c = store.connect(path)                                  # the chore migrates it
-    assert c.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 6
+    assert c.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 7
     assert c.execute("SELECT COUNT(*) FROM cve_record").fetchone()[0] == 0
     c.close()
