@@ -23,6 +23,7 @@ from .sources.inventory import InventorySource
 from .sources.logs import LogsSource
 from .sources.packages import PackagesSource
 from .sources.ports import PortsSource
+from .sources.programs import ProgramsSource
 from .sources.system import SystemSource
 from .sources.systemd import SystemdSource
 from .upload import Uploader
@@ -44,6 +45,7 @@ def build_sources(cfg: Config) -> list[Source]:
         CrowdsecSource(c.interval_fail2ban, nft=c.nft),
         AccessSource(c.interval_firewall),
         LogsSource(),
+        ProgramsSource(c.interval_system),
     ]
     if cfg.upload.url:
         # The hub matches installed packages against CVE data; a host that

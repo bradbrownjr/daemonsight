@@ -336,11 +336,11 @@ def test_busiest_times(conn):
     assert not o["busy"]["containers"] and o["containers"] is None
 
 
-def test_never_busy_says_what_the_most_was(conn):
+def test_never_busy_lists_the_most_there_was(conn):
     host(conn)
     fill(conn)
     busy = page(conn, host="web1")["one"]["busy"]
-    assert busy["rows"] == [] and busy["most"]["avg"] == "20%"
+    assert busy["never"] and len(busy["rows"]) == usage_views.LEAST and busy["rows"][0]["avg"] == "20%"
 
 
 def test_zooming_in(conn):

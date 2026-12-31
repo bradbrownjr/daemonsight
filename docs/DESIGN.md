@@ -67,6 +67,7 @@ capabilities each source needs is listed under "To verify".
 | Area | Source | Interval | Notes |
 |------|--------|----------|-------|
 | CPU, memory, disk, network | psutil: `cpu_percent`, `virtual_memory`, `disk_usage`, `net_io_counters(pernic=True)`. In a container, CPU and memory from its cgroup | 15 s | Kept as time series. |
+| Services and programs | `cpu.stat`, `memory.current` and `memory.stat` of each service's control group; `/proc/<pid>/stat`, `cgroup` and, for interpreters, the script's name from `cmdline` | 15 s, handed over once a minute | See "Services and programs behind a busy time". Needs cgroup v2. Names only, never a command line. [115][119] |
 | Operating system | `/etc/os-release`: `PRETTY_NAME`, `ID`, `ID_LIKE`, `VERSION_ID`, `VERSION_CODENAME`; `platform.release()` for the kernel; release dates from the distro-info-data CSVs | 15 s (with the system snapshot) | The snapshot carries `os`, `os_id`, `os_like`, `version_id`, `version_codename` and `kernel`. Only Debian, Ubuntu and Fedora are judged (Fedora's dates are in `data/fedora/fedora.csv`, from endoflife.date, MIT licence, see its README); Raspberry Pi OS (`raspbian`) is looked up as Debian by codename. Any other ID has no support status and raises no finding. `/usr/share/distro-info/<distro>.csv` is read first when it has the release (it is newer where the `distro-info-data` package is installed); otherwise the copy bundled in `src/daemonsight/data/distro-info/` is used (ISC licence, see its README). Dates are judged against today when a finding is evaluated. [14] |
 | systemd services | D-Bus `org.freedesktop.systemd1.Manager.ListUnits`; per unit `ActiveState`, `SubState`, `ActiveEnterTimestamp`; per service `NRestarts`, `MemoryCurrent`, `CPUUsageNSec` | 30 s | systemd docs: read access is granted to all clients, so this source needs no privilege. [1] |
 | Listening ports | `psutil.net_connections()` (fd, family, type, laddr, raddr, status, pid), or `/proc/net/{tcp,tcp6,udp,udp6}` plus socket inodes | 60 s | PID → owner via `/proc/<pid>/cgroup`: a systemd unit, or `docker-<id>.scope` for a container. Per process it also records the command line (secrets masked, cut to 400 characters), the executable, the user and the start time. [2] |
@@ -400,7 +401,7 @@ precedence").
 - `findings.deadline_days` (schema version 12): the remediation timeline in days (CISA BOD 26-04) of a `cve.package`, `docker.image_cves` or `opnsense.updates` finding, counted from `first_seen`; NULL when the finding has none. Used by the alert channels' deadline reminders and the digests' overdue list.
 - `notify_channels`, `notify_seen`, `notify_events` (schema version 12): the alert channels, what each has been told about each open finding, and the outbox. Hub only; see "Alerts, digests and reports (phase 4)". A channel's secret is a file, not a row: `<data>/notify/<id>.secret`, mode 0600 in a 0700 folder.
 - `metrics`: ts, name, value. Raw points for `[retention] metrics_hours`.
-- `usage` and `usage_top` (schema version 16): averages of the points, and the containers that used the most. Hub only; see "Usage over time".
+- `usage`, `usage_top` (schema version 16) and `usage_programs` (18): averages of the points, and the containers, services and programs that used the most. Hub only; see "Usage over time".
 
 Backups (`backup.py`): one owner-only `.tar.gz` with a consistent copy of
 the database (SQLite's online backup API, so the writer keeps running), the
@@ -4069,7 +4070,54 @@ from `usage.py`, which runs on the hub once a minute.
   the server used beyond that sum is shown as well, so a busy virtual machine
   isn't blamed on a container.
 - **Busiest times** are the 10 minutes with an average CPU of 85% or more. Two
-  with one quiet step between them are one. Beyond 31 days they are hours.
+  with one quiet step between them are one. Beyond 31 days they are hours. When
+  there are none, the five busiest are listed.
+- **The first reading** after the collector starts is not kept as a CPU point. It
+  covers only the moment since the start, when every source runs for the first
+  time, and stood in the history as a peak of 90 to 100% at every restart.
+
+### Services and programs behind a busy time
+
+On a Linux host the source `programs` (`collector/sources/programs.py`) reads
+which services and programs use the CPU and memory, as often as `system` does
+(15 seconds), and hands over the sums once a minute.
+
+- **A service's use** comes from its control group. The kernel adds up the CPU
+  time of everything that ran in it, whether it still runs or not, and keeps
+  `cpu.stat` also without the cpu controller [115]. The group that counts is the
+  outermost `.service` or `.scope`, except `user@<uid>.service`, which holds a
+  user's own services. Containers are recognized by their scope's name, and the
+  hub fills in the name from the `docker` snapshot.
+- **The programs in it** come from `/proc/<pid>/stat` [119], matched by pid and
+  start time because a pid is used again. That only shows what runs at the time
+  of a reading. In a test run with many short processes, up to half of the CPU
+  time belonged to programs that were gone by the next reading. The service's
+  figure has them, so the difference is shown as "programs that ended within
+  seconds".
+- **Memory** is `memory.current` without `inactive_file`, as for a container. For
+  a service with a lot of file memory it is split into its programs (`anon`),
+  files in memory (`shmem`, which has tmpfs, so `/tmp` on many systems) and disk
+  cache (`active_file`) [115]. Without that split a service that wrote a lot to
+  `/tmp` looks as if it leaks.
+- **What leaves the host** is names: of the service, the program (`comm`) and, for
+  interpreters such as Python and Node.js, the script's file name or the module
+  after `-m`. A command line can hold a password, so no other part of it is
+  looked at or sent, and code given with `-c` or `-e` leaves just "python".
+- **Sums, not shares.** Each 10 minutes holds CPU seconds, the seconds there were
+  (time multiplied by threads) and the sum of the memory readings, so times can
+  be added up. The highest single reading is kept with what used the most then.
+  A 10 minutes keeps the 8 largest services by CPU and by memory, with 6 programs
+  each.
+- **On the way.** The snapshot has the last 13 times and an upload only those that
+  can have changed, so up to two hours without the hub lose nothing. A hub that
+  doesn't list `programs` in its reply is not sent any (see `TAKES`).
+- **On the hub** `usage_programs` (schema version 18) keeps them as long as the
+  averages. A restart of the collector starts a new `part` of the same 10
+  minutes, and both count. What a host sends is checked, and left out with a line
+  in the log when it can't be right.
+- **Cost.** One reading took 8 ms of CPU on a two-core VPS with 100 processes and
+  49 ms on a 12-thread container host with 113 processes and many control groups.
+- **Not there:** a host without cgroup v2. The Usage page says so.
 
 ## History charts and drill-down (planned)
 
@@ -4269,3 +4317,4 @@ The collector must stay light:
 116. Docker CLI, `cli/command/container/stats_helpers.go` (`calculateMemUsageUnixNoCache`), read 2026-12-31: https://github.com/docker/cli
 117. Unraid API, `api/CHANGELOG.md` (4.35.0, "Add read-only network metrics API") and `api/generated-schema.graphql` (`NetworkMetrics`), read 2026-12-31: https://github.com/unraid/api
 118. OPNsense core, `CpuUsageController.php`, `scripts/system/cpu.py` (`iostat -w 1 cpu`) and `Core/ACL/ACL.xml` ("Lobby: Dashboard"), read 2026-12-31: https://github.com/opnsense/core
+119. Linux man-pages, proc_pid_stat(5) (`comm`, `utime`, `stime`, `starttime`) and proc_pid_comm(5) (15 characters at most), read 2026-12-31: https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html

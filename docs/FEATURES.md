@@ -295,8 +295,11 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   and programs. Choose a bar or a row and everything below shows only that.
 - **Usage.** CPU, memory, disk and network of every system over two days, a week,
   a month or a year, side by side or one system at a time. For each busy time it
-  names what changed then and, on Unraid, the containers that used the most. A
-  Linux container reports what it uses itself, not what its server does.
+  names what changed then and what used the most: the services and programs on a
+  Linux host, the containers on Unraid. Programs that ran for a moment are
+  counted too, and a service's files in memory are told apart from its programs.
+  Only names are collected, never command lines. A Linux container reports what
+  it uses itself, not what its server does.
 - **History.** Open findings over time by severity, findings that keep coming
   back, and bans, restarts, new ports and systems that did not answer. Choose a
   bar to see what happened that day, or a finding to see each time it was open
