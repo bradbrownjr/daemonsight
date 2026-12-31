@@ -104,7 +104,7 @@ Steps, options, reverse proxies, updating and removal: [docs/INSTALL.md](docs/IN
 
 ## Status
 
-Phase 3 of 5: package updates, CVE matching and the first part of container image scanning are built. See the [phases](docs/DESIGN.md#phases) for what is next.
+In daily use at version 0.1, and it changes often. Logs with guidance, usage and history charts, package and container image CVEs, and alerts are built. Scheduled reports, a `.deb` package and a Windows agent are planned: see the [phases](docs/DESIGN.md#phases).
 
 ## Security
 
