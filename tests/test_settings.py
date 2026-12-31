@@ -549,7 +549,7 @@ def test_the_old_epss_high_name_in_a_config_file_still_loads(tmp_path, caplog):
 # --- tabs ----------------------------------------------------------------------------------------------
 
 SECTIONS_OF = {"general": ("retention", "backup", "config-file-only"), "security": ("cve", "outside"),
-               "systems": ("remote",), "notifications": ("notify", "notify-channels"), "changes": ("settings-events",)}
+               "systems": ("remote",), "notifications": ("notify", "notify-channels"), "ai": ("ai",), "changes": ("settings-events",)}
 
 
 def test_every_group_is_on_exactly_one_tab():
@@ -562,6 +562,7 @@ def test_every_group_is_on_exactly_one_tab():
 def test_each_tab_renders_its_sections_and_no_others(hub, tab):
     c, conn, cfg = hub
     html = c.get(f"/settings/{tab}").text
+    assert "Save ai" not in html and "Save cve" not in html
     mine = SECTIONS_OF[tab]
     for sid in sum(SECTIONS_OF.values(), ()):
         assert (f'id="{sid}"' in html) == (sid in mine), sid

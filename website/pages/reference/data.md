@@ -3,7 +3,7 @@ title: What it collects and sends
 short: What it collects
 summary: What a host sends to your hub, what the hub asks the internet, and what stays home.
 ---
-Everything DaemonSight collects goes to your own hub. There is no account and no cloud service, and it doesn't report anything about you or your use of it to anyone.
+Everything DaemonSight collects goes to your own hub. There is no account and no cloud service of its own, and it doesn't report anything about you or your use of it to anyone.
 
 ## What a host sends to your hub
 
@@ -54,12 +54,13 @@ These are the other times something leaves your network:
 
 - **Alerts** go to the channels you add. They have the titles of findings, which can name a host, a package or a port.
 - **A web search** for a log message without an explanation opens in your browser when you choose it. Names, numbers and addresses are left out.
+- **A question to an AI**, if you set one up and choose **Send**. You see the exact text first, with names and addresses taken out. With Ollama it stays on your network. [Ask an AI](/use/ask-ai/) says more.
 - **Updates** come from GitHub, where the host or the container program fetches them when you ask for one.
 
 ## What it never does
 
 - It never changes anything on a system it watches, and the steps it shows are for you to carry out. The two exceptions are DaemonSight itself: a host installs an update or removes the collector if you ask for that on the hub.
 - It never connects to a host with a collector. The host connects to the hub.
-- It never sends your DNS lookups or log lines anywhere to have them checked.
+- It never sends your DNS lookups or log lines anywhere by itself. A log line leaves your hub only in a question to an AI that you send, or in a web search that you open.
 
 For how all of this is secured, read [SECURITY.md](https://github.com/bradbrownjr/daemonsight/blob/main/SECURITY.md).

@@ -22,6 +22,7 @@ import copy
 import json
 import logging
 import math
+import re
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -40,13 +41,15 @@ class Field:
     key: str                    # "outside.enabled": the config file's [section] and name
     label: str
     group: str
-    kind: str                   # "bool", "int", "float", "addresses", "home", "choice", "url"
+    kind: str                   # "bool", "int", "float", "addresses", "home", "choice", "url", "server", "model"
     help: str
     lo: float | None = None
     hi: float | None = None
     nullable: bool = False      # blank means "automatic" (stored as null)
     unit: str = ""
     choices: tuple[tuple[str, str], ...] = ()    # kind "choice": (stored value, label shown)
+    when: tuple[str, str] | None = None          # shown only while another setting has this value: ("ai.provider", "ollama")
+    suggest: tuple[str, ...] = ()                # kind "model": names offered in the box
 
     @property
     def section(self) -> str:
@@ -91,6 +94,17 @@ GROUPS = {
                        "Changes found in one pass arrive together in one message. A digest lists what changed since the last "
                        "one, on a schedule in the hub's time zone. Accepted findings never alert. Every message names "
                        "DaemonSight, its version and this hub's address."},
+    "ai": {"title": "AI", "hub_only": True,
+           "intro": "Adds an Ask AI button to log problems and findings, below the documented guidance. Nothing is sent until you press "
+                    "Send, and you see the exact text first. An answer is only text: it can't change anything.",
+           "note_title": "Subscriptions and API keys",
+           "note": "Claude, OpenAI and Gemini need an API key, which is billed by use and apart from a chat subscription. Some subscriptions "
+                   "include credit for it: Claude Max, Ultra and Team, and ChatGPT Pro and Business. You claim it on the provider's site. "
+                   "Google may use what you send on Gemini's free tier to improve its products, and people may read it, so use a paid key. "
+                   "Ollama runs on your own computer and needs no key.",
+           "note_links": (("Claude: API credits in a plan", "https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers"),
+                          ("OpenAI: API credits in a plan", "https://developers.openai.com/api/docs/guides/chatgpt-api-credits"),
+                          ("Gemini API terms", "https://aistudio.google.com/docs/terms"))},
     "retention": {"title": "Retention", "hub_only": False,
                   "intro": "How long the database keeps history. On a hub this applies to every host's rows. "
                            "0 keeps it for good.", "note": ""},
@@ -110,6 +124,7 @@ TABS = (
     ("security", "Security checks", ("home", "cve", "outside")),
     ("systems", "Systems", ("remote",)),
     ("notifications", "Notifications", ("notify",)),
+    ("ai", "AI", ("ai",)),
     ("changes", "Changes", ()),
 )
 TAB_IDS = tuple(t[0] for t in TABS)
@@ -124,6 +139,24 @@ def tab_of(group: str) -> str:
 # Beside a group: how to get what it needs. Steps follow Shodan's own pages (linked); check them when Shodan
 # changes its site.
 GUIDES = {
+    "claude": {"title": "Getting a Claude API key", "steps": [
+        "Sign in at platform.claude.com. This is a separate account from claude.ai.",
+        "Add credit under Billing. With Claude Max or Ultra you can claim monthly credit instead: on claude.ai, open Settings, then Billing, and link this account under API credits.",
+        "Create a workspace for DaemonSight and set a spending limit on it.",
+        "Create an API key in that workspace. It is shown once."],
+        "links": [("API keys", "https://platform.claude.com/settings/keys"), ("Models and prices", "https://platform.claude.com/docs/en/about-claude/pricing"),
+                  ("Data retention", "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention")]},
+    "openai": {"title": "Getting an OpenAI API key", "steps": [
+        "Sign in at platform.openai.com and create a project for DaemonSight.",
+        "In the project's settings, open Limits, set a monthly spend limit and turn on Enforce a hard limit.",
+        "Create an API key in that project. It is shown once."],
+        "links": [("API keys", "https://platform.openai.com/api-keys"), ("Models", "https://developers.openai.com/api/docs/models"), ("Prices", "https://developers.openai.com/api/docs/pricing"),
+                  ("How OpenAI uses your data", "https://developers.openai.com/api/docs/guides/your-data")]},
+    "gemini": {"title": "Getting a Gemini API key", "steps": [
+        "Sign in at aistudio.google.com and open API keys.",
+        "Create a key in a project with billing turned on. The list shows Paid beside it. On the free tier, Google may use what you send."],
+        "links": [("API keys", "https://aistudio.google.com/apikey"), ("Models", "https://aistudio.google.com/docs/models"), ("Prices", "https://aistudio.google.com/docs/pricing"),
+                  ("Terms", "https://aistudio.google.com/docs/terms")]},
     "outside": {
         "title": "Getting a Shodan API key",
         "steps": [
@@ -175,6 +208,33 @@ FIELDS: tuple[Field, ...] = (
     Field("notify.hub_url", "Hub address for links", "notify", "url",
           "The address you reach this hub at, for example https://daemonsight.example.com. Alerts link to findings here. "
           "Blank: it is filled in with the address you are using when you save a channel."),
+    Field("ai.provider", "Provider", "ai", "choice", "Who answers. Off hides the Ask AI buttons.",
+          choices=(("off", "Off"), ("claude", "Claude (API key)"), ("openai", "OpenAI (API key)"), ("gemini", "Gemini (API key)"), ("ollama", "Ollama (your own computer)"))),
+    Field("ai.claude_model", "Claude model", "ai", "model", "Opus explains best. Haiku costs far less.", when=("ai.provider", "claude"),
+          suggest=("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5")),
+    Field("ai.openai_model", "OpenAI model", "ai", "model", "Sol balances quality and cost. Luna costs far less.", when=("ai.provider", "openai"),
+          suggest=("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna")),
+    Field("ai.gemini_model", "Gemini model", "ai", "model", "Helium is Google's general model. Flash-Lite costs less.", when=("ai.provider", "gemini"),
+          suggest=("gemini-helium", "gemini-4-neon", "gemini-3.5-flash-lite")),
+    Field("ai.ollama_url", "Ollama address", "ai", "server",
+          "For example http://192.0.2.20:11434. Ollama has to listen on your network (OLLAMA_HOST=0.0.0.0), and it has no sign-in: keep it off the internet.",
+          when=("ai.provider", "ollama")),
+    Field("ai.ollama_model", "Ollama model", "ai", "model",
+          "By graphics memory: 8 GB qwen3.5:9b, 12 to 16 GB gemma4:12b, 24 GB qwen3.8:27b. Smaller ones make up things. Download it first with ollama pull.",
+          when=("ai.provider", "ollama"), suggest=("qwen3.5:9b", "gemma4:12b", "qwen3.8:27b")),
+    Field("ai.ollama_thinking", "Thinking", "ai", "choice",
+          "Thinking makes a better answer and takes longer. Turn it off if that takes too long.",
+          choices=(("auto", "The model's own choice"), ("on", "On"), ("off", "Off")), when=("ai.provider", "ollama")),
+    Field("ai.ollama_context", "Context", "ai", "int",
+          "How much text the model can hold: question, thinking and answer together. More takes more graphics memory.", 8192, 262144, unit="tokens",
+          when=("ai.provider", "ollama")),
+    Field("ai.ollama_keep_minutes", "Keep the model loaded for", "ai", "int",
+          "After an answer. A model that is loaded answers sooner, and holds its graphics memory. 0 unloads it at once.", 0, 1440, unit="minutes",
+          when=("ai.provider", "ollama")),
+    Field("ai.ollama_names", "Send names and addresses", "ai", "bool",
+          "Ollama gets the text with your own names and addresses in it. Passwords and tokens are still masked. A model that runs in Ollama's cloud never gets them.",
+          when=("ai.provider", "ollama")),
+    Field("ai.daily_limit", "Questions in 24 hours", "ai", "int", "The most that are sent, so a mistake can't cost much. Set a spending limit at the provider too.", 1, 500),
     Field("retention.metrics_hours", "Keep chart points for", "retention", "int",
           "Chart points, about one a second per host. 0 keeps them for good.", 0, 87600, unit="hours"),
     Field("retention.usage_days", "Keep usage history for", "retention", "int",
@@ -288,6 +348,22 @@ def check_address(entry: str) -> str:
     return f"{ip}={host}" if host else ip
 
 
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
+
+
+def _text(f: Field, text: str) -> str:
+    text = text.strip()
+    if f.kind == "model":
+        if not MODEL_RE.fullmatch(text) or ".." in text or "//" in text:
+            raise Invalid("Enter the model's name as the provider writes it, without spaces.")
+        return text
+    from .ai import providers
+    try:
+        return providers.clean_server(text)
+    except ValueError as exc:
+        raise Invalid(str(exc)) from None
+
+
 def parse(f: Field, raw) -> object:
     """Turn what a form posted (text) into a value, or raise Invalid with a message a person can act on."""
     text = raw if isinstance(raw, str) else str(raw)
@@ -303,6 +379,8 @@ def parse(f: Field, raw) -> object:
         if t not in dict(f.choices):
             raise Invalid("Choose one of: " + ", ".join(label for _v, label in f.choices) + ".")
         return t
+    if f.kind in ("server", "model"):
+        return _text(f, text)
     if f.kind == "url":
         from .notify import channels
         try:
@@ -361,6 +439,10 @@ def valid_stored(f: Field, value) -> object:
         if isinstance(value, str) and value in dict(f.choices):
             return value
         raise Invalid("not one of the choices")
+    if f.kind in ("server", "model"):
+        if not isinstance(value, str):
+            raise Invalid("not text")
+        return _text(f, value)
     if f.kind == "url":
         from .notify import channels
         if not isinstance(value, str):
@@ -460,7 +542,7 @@ def show(f: Field, value) -> str:
         return ", ".join(value) if value else "none"
     if f.kind == "choice":
         return dict(f.choices).get(value, str(value))
-    if f.kind == "url":
+    if f.kind in ("url", "server"):
         return value or "not set"
     if value is None:
         return "automatic"

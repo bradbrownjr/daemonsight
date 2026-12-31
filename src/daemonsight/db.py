@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
@@ -94,6 +94,26 @@ CREATE TABLE IF NOT EXISTS log_resolved (
     marked_by TEXT NOT NULL,
     title     TEXT NOT NULL
 );
+
+-- Questions to an AI and the answers (ai/ask.py). `about` is "problem:<id>" or "finding:<host>|<rule>|<key>". `question` is the exact
+-- text that was sent. No done_at: still waiting. `answer` is JSON; `error` says why there is none.
+CREATE TABLE IF NOT EXISTS ai_answers (
+    id         INTEGER PRIMARY KEY,
+    about      TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    provider   TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    question   TEXT NOT NULL,
+    answer     TEXT,
+    error      TEXT,
+    asked_at   REAL NOT NULL,
+    asked_by   TEXT NOT NULL,
+    done_at    REAL,
+    tokens_in  INTEGER,
+    tokens_out INTEGER
+);
+CREATE INDEX IF NOT EXISTS ai_answers_about ON ai_answers (about, id);
+CREATE INDEX IF NOT EXISTS ai_answers_asked ON ai_answers (asked_at);
 
 CREATE TABLE IF NOT EXISTS findings (
     id          INTEGER PRIMARY KEY,
@@ -415,6 +435,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         # Version 15 databases have no usage or usage_top (the script above created them, schema 16).
         # Version 16 databases have no log_resolved (the script above created it, schema 17).
         # Version 17 databases have no usage_programs (the script above created it, schema 18).
+        # Version 18 databases have no ai_answers (the script above created it, schema 19).
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

@@ -176,7 +176,7 @@ database and its own config, and nothing else.
 Only on a hub, and only by someone logged in, these settings can be saved from
 the Settings page: the outside view (on or off, its source, extra addresses,
 refresh hours, and the Shodan API key, which is not a setting: see below), CVE checks (on or off, refresh hours, the EPSS probability that stands in for CISA's Automatable rating), retention,
-the backup interval and count, whether remote systems are read, and the address alert links use. Alert channels have their own pages (see "Alert channels"). Each is a
+the backup interval and count, whether remote systems are read, the address alert links use, and AI (the provider, its model, the Ollama address and settings, the daily limit, and an API key for each provider, which are not settings either: see below). Alert channels have their own pages (see "Alert channels"). Each is a
 row in the `settings` table of the hub's database, over the config file's
 value, and "Reset" deletes it. No code in the web process writes the config file.
 
@@ -242,10 +242,11 @@ DaemonSight's own fail2ban page shows this jail like any other.
 | `/var/lib/daemonsight/` (database) | root:daemonsight | 2750 |
 | `/var/lib/daemonsight/backups/` | root | 0700, each backup 0600 |
 | `/var/lib/daemonsight/shodan.key` (when saved) | the hub's user | 0600 |
+| `/var/lib/daemonsight/ai/*.key` (when saved) | the hub's user | 0600, in a 0700 folder |
 | `/var/lib/daemonsight/remotes/*.key` | the hub's user | 0600, in a 0700 folder |
 
 A backup holds the session secret, any upload token, the API keys of remote
-systems and the Shodan API key as well as the database, so keep copies as
+systems, of Shodan and of an AI provider as well as the database, so keep copies as
 private as the server. Restoring one brings back
 the password and secret it was made with.
 
@@ -657,6 +658,32 @@ host needs a VPN or an open inbound port for DaemonSight. The design is in
     a key you can revoke on your Shodan account page.
   - *What it tells Shodan.* The IP addresses, and that your account owns this
     hub. Its terms are your plan's; see INSTALL.md, "Outside checks".
+- **Questions to an AI (optional).** Off by default (Settings, AI, or `[ai] provider`). With a provider chosen, log problems and findings
+  have an Ask AI button.
+  - *When something is sent.* Only when a signed-in user presses Send on the Ask AI page. No job, alert or finding asks an AI. The page
+    shows the exact text of the question first and the user can change it; the fixed instructions are behind a link below it.
+  - *What is in it.* For a log problem: the program, the message, up to three of its newest lines, and DaemonSight's own guidance. For a
+    finding: its title, severity, details, command and steps. Passwords and tokens are masked by the same rules as in container logs.
+    Addresses, web addresses' names and queries, email and hardware addresses, long ids, account names, and the names of your systems,
+    devices and repositories become words such as `SITE_1` (`ai/private.py`). What a word stands for stays in the hub's memory, and the
+    hub puts the real names back into the answer. This works by patterns and lists, so it can miss a name nobody could know is private.
+    That is why the text is shown first.
+  - *Where it goes.* To `api.anthropic.com`, `api.openai.com` or `generativelanguage.googleapis.com` over HTTPS, or to the Ollama address
+    you set. Redirects are not followed. The environment can't change these addresses. For OpenAI the request says `store: false`. How
+    long a provider keeps a question is in its own terms: Anthropic and OpenAI name up to 30 days for safety checks (for Claude Opus 5.6
+    always 30), and Google may use what is sent on Gemini's free tier.
+  - *Ollama.* Its API has no sign-in and usually no HTTPS, so it belongs on your own network; plain HTTP to a public address is refused.
+    Names stay in a question only if you turn that on, and never for a model that runs in Ollama's cloud. If the provider, model or address
+    changes while a question is open, the hub refuses to send it.
+  - *The keys.* In `<data>/ai/<provider>.key`, mode 0600 in a 0700 folder, written atomically. A key is sent in a header to its own
+    provider only. It is never in a page, an event, the database or a log line, and it is removed from a provider's error text. Backups
+    have the files. `POST /settings/ai-key` (test, remove) and `POST /ask` need the login and refuse a cross-site request.
+  - *Text from outsiders.* Anyone on the internet can write into a log (a user name tried over SSH), so a question can hold text meant to
+    steer the AI. The instructions say to treat it as data, which lowers the risk and doesn't remove it. What limits the harm is that the
+    AI gets no tools and its answer is only text: checked for its form, cut to length, stripped of control and direction characters, shown
+    through autoescaped templates, without links it chose. It is marked "Not checked". The document titles in it open a web search.
+  - *Limits.* 20 questions in 24 hours unless you change it, one at a time. The questions and answers are in the hub's database until you
+    delete them; for each problem or finding, the newest three are kept.
 - **Shodan's reply is untrusted text.** It is capped at 1 MiB (4 MiB for a full
   Shodan API host lookup, which carries every banner), parsed as
   JSON and cut down to ports (integers 1 to 65535), per port a transport (a

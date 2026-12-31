@@ -98,6 +98,11 @@
 {% if e.why %}<div class="fw-bold mt-1">Why this deadline</div><ul class="ds-entry-list">{% for w in e.why %}<li>{% if w.label %}<strong>{{ w.label }}:</strong> {% endif %}{{ w.text }}</li>{% endfor %}</ul>{% endif %}</details>{% endif %}
 {%- endmacro %}
 
+{# To the Ask AI page, when a provider is set up. After the documented steps, never instead of them. #}
+{% macro ask_ai(host, f) -%}
+{% if ai_on %}<a class="ds-noprint" href="/ask?{{ {'host': host, 'rule': f.rule, 'key': f.key}|urlencode }}">Ask AI</a>{% endif %}
+{%- endmacro %}
+
 {# Accept a finding with a note. A plain form: it works without scripts. Only
    a hub can write, so a single host's pages have none. #}
 {% macro accept_form(f, where="") -%}

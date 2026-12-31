@@ -110,6 +110,25 @@ def seed_channels(conn, data_dir, now: float) -> None:
     channels.create(conn, data_dir, values, secret, "admin", now)
 
 
+def seed_answer(conn, cfg, now: float) -> None:
+    """One answered question, made up for the picture. What it says about parity, sectors and cables is in Unraid's documentation:
+    "Array health and maintenance" and "SMART reports and disk health" (docs.unraid.net, read 2026-12-31)."""
+    from contextlib import closing
+
+    from daemonsight.logs import counts, store
+    with closing(store._reader(counts._path(cfg))) as c:
+        key, title = c.execute("SELECT id, text FROM problem_name WHERE text LIKE 'md: disk%'").fetchone()
+    answer = {"meaning": "Unraid could not read one sector of disk 3. With a parity disk, the missing data can be worked out from the other disks, so nothing is lost yet. "
+                         "Errors that keep coming usually mean a loose cable or a disk that is wearing out.",
+              "steps": ["Look at the SMART report of disk 3. If the pending or reallocated sectors rise, plan to replace the disk",
+                        "If only the UDMA CRC errors rise, shut the server down and reseat the disk's data and power cables",
+                        "Check that your backups are current. While this disk has errors, a second bad disk can cost data",
+                        "If the disk's report is bad, replace the disk. Unraid then rebuilds its contents, which takes hours"],
+              "unsure": "The log line doesn't say whether the disk or its cable is at fault. Only the disk's own report can tell.", "read": ["Unraid documentation, SMART reports and disk health", "smartctl(8), Attributes"]}
+    conn.execute("INSERT INTO ai_answers (about,title,provider,model,question,answer,asked_at,asked_by,done_at,tokens_in,tokens_out) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                 (f"problem:{key}", title, "ollama", "qwen3.5:9b", "A repeated log problem on a small network.", json.dumps(answer), now - 95, "admin", now - 60, 912, 1480))
+
+
 def seed(conn, data_dir, now: float) -> None:
     seed_usage(conn, now)
     seed_history(conn, now)
@@ -169,8 +188,8 @@ def _card(page, selector: str, path: Path, limit: int) -> None:
     card = page.locator(selector).first
     box = card.evaluate("e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y + scrollY, width: r.width, height: r.height}; }")
     if box["height"] > limit:                       # end below a whole row
-        ends = card.evaluate("e => [...e.querySelectorAll('tbody tr, .list-group-item, .card-body')].map(x => x.getBoundingClientRect().bottom - e.getBoundingClientRect().top)")
-        box["height"] = max([e for e in ends if e <= limit], default=limit)
+        ends = card.evaluate("e => [...e.querySelectorAll('tbody tr, .list-group-item, .card-body, .ds-set-row')].map(x => x.getBoundingClientRect().bottom - e.getBoundingClientRect().top)")
+        box["height"] = max([e for e in ends if 0 < e <= limit], default=limit)
     page.screenshot(path=str(path), full_page=True, clip=box)
 
 
@@ -224,6 +243,22 @@ def take(browser, base: str, out: Path, shots, alert: str) -> None:
         ctx.close()
     for tail, size in sizes:                        # last: it adds a host
         ctx, page = start(size)
+        page.goto(base + "/settings/ai")            # asking an AI: off in the other pictures, as it is on a new hub
+        page.select_option("#f-ai-provider", "ollama")
+        page.fill("#f-ai-ollama_url", "http://192.0.2.20:11434")
+        _settle(page, shots)
+        _card(page, "#ai", out / f"ask-settings{tail}.png", 900)
+        page.locator("#ai .card-footer button.btn-primary").click()
+        page.goto(base + "/logs")
+        page.locator("#problems tbody tr", has_text="md: disk").locator("summary").click()
+        page.locator("#problems tbody tr", has_text="md: disk").locator("a.btn").click()
+        _settle(page, shots)
+        _card(page, "#answer .card", out / f"ask-answer{tail}.png", 1300)
+        page.goto(base + "/logs")
+        page.locator("#problems tbody tr", has_text="answered 502").first.locator("summary").click()
+        page.locator("#problems tbody tr", has_text="answered 502").first.locator("a.btn").click()
+        _settle(page, shots)
+        _card(page, "#question", out / f"ask-question{tail}.png", 1000)
         page.goto(base + "/hosts/new")              # what to run on a new host; the address here is this script's own
         page.fill("#name", "web-02" if not tail else "web-03")
         page.locator("button[type=submit].btn-primary").click()

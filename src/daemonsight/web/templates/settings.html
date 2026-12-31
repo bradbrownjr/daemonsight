@@ -53,7 +53,7 @@
     {% set fid = 'f-' ~ it.key|replace('.', '-') %}
     {% set err = v.errors.get(it.key) %}
     {% set shown = v.posted.get(it.key) %}
-    <div class="ds-set-row">
+    <div class="ds-set-row"{% if f.when and v.can_edit %} data-ds-when="f-{{ f.when[0]|replace('.', '-') }}={{ f.when[1] }}"{% endif %}>
       <div>
         <label class="form-label mb-1" for="{{ fid }}">{{ f.label }}</label>
         <div class="ds-set-meta">
@@ -75,6 +75,10 @@
           </select>
           {% elif f.kind in ('addresses', 'home') %}
           <textarea class="form-control ds-set-input font-monospace{{ ' is-invalid' if err }}" id="{{ fid }}" name="{{ it.key }}" rows="4" spellcheck="false" placeholder="{{ 'home.example.com' if f.kind == 'home' else '203.0.113.9&#10;198.51.100.4=vps'|safe }}"{% if err %} aria-describedby="{{ fid }}-err"{% endif %}>{{ shown if shown is not none else it.value|join('\n') }}</textarea>
+          {% elif f.kind in ('model', 'server') %}
+          <input type="text" class="form-control ds-set-input{{ ' is-invalid' if err }}" id="{{ fid }}" name="{{ it.key }}" value="{{ shown if shown is not none else it.value }}" maxlength="200"
+            spellcheck="false"{% if f.suggest %} list="{{ fid }}-list"{% endif %}{% if f.kind == 'server' %} placeholder="http://192.0.2.20:11434"{% endif %}{% if err %} aria-describedby="{{ fid }}-err"{% endif %}>
+          {% if f.suggest %}<datalist id="{{ fid }}-list">{% for s in f.suggest %}<option value="{{ s }}"></option>{% endfor %}</datalist>{% endif %}
           {% else %}
           <div class="input-group ds-set-input">
             <input type="{{ 'number' if f.kind in ('int', 'float') else 'text' }}" class="form-control{{ ' is-invalid' if err }}" id="{{ fid }}" name="{{ it.key }}"
@@ -91,6 +95,7 @@
         {% endif %}
         {% if it.key == 'home.addresses' and v.home %}{% include "partials/home_status.html" %}{% endif %}
         {% if it.key == 'outside.source' %}{% include "partials/shodan_key.html" %}{% endif %}
+        {% if it.key.startswith('ai.') and it.key.endswith('_model') and v.can_edit %}{% include "partials/ai_key.html" %}{% endif %}
         <div class="form-hint mt-1">{{ f.help }}</div>
         <div class="text-secondary small mt-1">Default: {{ it.default }}{% if f.unit and f.kind not in ('addresses', 'home') and it.default != 'automatic' %} {{ f.unit }}{% endif %}{% if it.range %} · Allowed: {{ it.range }}{% endif %}{% if it.source != 'Default' and it.file != it.default %} · Config file: {{ it.file }}{% endif %}</div>
         {% if it.set %}
@@ -107,7 +112,7 @@
   <div class="card-footer d-flex gap-2 align-items-center">
     <input type="hidden" name="group" value="{{ gid }}">
     <input type="hidden" name="tab" value="{{ v.tab }}">
-    <button type="submit" class="btn btn-primary">Save {{ g.title|lower }}</button>
+    <button type="submit" class="btn btn-primary">Save {{ g.title if g.title[:2]|upper == g.title[:2] else g.title|lower }}</button>
   </div>
   </form>
   {% endif %}

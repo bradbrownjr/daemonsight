@@ -160,6 +160,7 @@ restarting:
 |---|---|
 | Security checks, Outside view | Enabled, source (InternetDB or the Shodan API), extra addresses (`ip` or `ip=hostid`, one per line), check every N hours; and the Shodan API key (save, replace, remove, test; see "Outside checks") |
 | Security checks, CVE checks | Enabled, check every N hours, the EPSS probability that stands in for CISA's Automatable rating |
+| AI | Who answers questions about a log problem or finding (off, Claude, OpenAI, Gemini or Ollama), its model and API key, the Ollama address and settings, and how many questions in 24 hours: see "Ask an AI" |
 | General, Retention | Chart points (hours), Recent changes (days), cleared findings (days); 0 keeps for good |
 | General, Backups | Hours between scheduled backups (blank is automatic, 0 is off), how many to keep |
 | Systems, Remote systems | Whether the hub reads Unraid, OPNsense, UniFi and GitHub systems at all, and how long a UniFi device is offline before it is a finding |
@@ -1192,6 +1193,24 @@ docker exec daemonsight daemonsight hub revoke vps --purge    # and its data is 
 For an Unraid server or OPNsense firewall added by API, the same commands list it and remove it
 (`revoke` deletes its key file; the history goes with `--purge`). The web UI's
 Remove does both.
+
+### Ask an AI
+
+Off by default. On the hub's Settings page, AI tab, choose a provider and paste its API key, or enter the address of your Ollama. Test
+checks the key or server and the model without asking a question. After that, log problems and findings have an Ask AI button. Documented
+guidance stays first on that page, and nothing is sent until you press Send. What is sent is described in SECURITY.md, "Questions to an AI".
+
+- **Claude** needs the `anthropic` package. The hub's container has it. On another install: `pip install 'daemonsight[ai]'`.
+- **Subscriptions.** None of the three lets this app sign in with a chat subscription. Claude Max, Ultra and Team, and ChatGPT Pro and
+  Business, include API credit you can claim: https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers and
+  https://developers.openai.com/api/docs/guides/chatgpt-api-credits.
+- **Ollama** 0.31.2 or newer, on your own network. From the hub's container, `127.0.0.1` is the container itself: use the address of the
+  machine Ollama runs on, and `OLLAMA_HOST=0.0.0.0` there.
+- **Which model.** By graphics memory: 8 GB `qwen3.5:9b`, 12 to 16 GB `gemma4:12b`, 24 GB `qwen3.8:27b`. These are recommendations by
+  size, from Ollama's library. Without a graphics card, use a cloud provider: on a 2012 Xeon, `qwen3.5:4b` took 98 seconds without
+  thinking and named files that don't exist, and had no answer after eight minutes with it.
+- **The config file** has the same settings under `[ai]`. The keys are only ever saved from the page, to `ai/<provider>.key` in the data
+  folder.
 
 ## Update
 

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Ask AI · DaemonSight{% endblock %}
+{% block content %}
+<div class="mb-4 d-flex flex-wrap justify-content-between align-items-end gap-3">
+  <div class="ds-min0"><div class="page-pretitle">Ask AI about</div><h1 class="page-title ds-ask-title">{{ s.title }}</h1><div class="text-secondary">{{ s.where }}</div></div>
+  <a class="btn" href="{{ s.back }}">Back</a>
+</div>
+
+<section class="card mb-4" id="documented" aria-labelledby="documented-title">
+  <div class="card-header"><h2 class="card-title" id="documented-title">Documented guidance</h2></div>
+  <div class="card-body">{% if s.help %}{% if s.help.what %}<p>{{ s.help.what }}</p>{% endif %}
+    {% if s.help.steps %}<div class="fw-bold">What to do</div><ol class="ds-entry-list mb-0">{% for x in s.help.steps %}<li>{{ x }}</li>{% endfor %}</ol>{% endif %}
+    {% if s.help.url %}<div class="text-secondary small mt-1">Source: <a href="{{ s.help.url }}" target="_blank" rel="noopener noreferrer">{{ s.help.source }}</a></div>{% endif %}
+    {% else %}<p class="mb-0">DaemonSight has no guidance of its own for this yet.</p>{% endif %}</div>
+</section>
+
+{% include "partials/ask_answer.html" %}
+
+{% if not (s.answer and s.answer.waiting) %}
+<section class="card mb-4" id="question" aria-labelledby="question-title">
+  <div class="card-header"><h2 class="card-title" id="question-title">{{ 'Ask again' if s.answer else 'Your question' }}</h2>{% if ai.on %}<div class="card-actions text-secondary small">{{ ai.name }}, {{ ai.model }}</div>{% endif %}</div>
+  <div class="card-body">
+  {% if not ai.on %}<p class="mb-0">AI is off. Choose a provider under <a href="/settings/ai">Settings, AI</a>.</p>
+  {% elif not ai.ready %}<p class="mb-0">{{ 'No address is set for Ollama.' if ai.name == 'Ollama' else 'No ' ~ ai.name ~ ' API key is saved.' }} Add it under <a href="/settings/ai">Settings, AI</a>.</p>
+  {% else %}
+  <form method="post" action="/ask">
+    {% for k, x in s.ids.items() %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}<input type="hidden" name="draft" value="{{ draft }}">
+    <label class="form-label" for="ask-question">This is sent to {{ ai.name }}{{ '' if ai.cloud else ', on your own computer' }}. You can change it.</label>
+    <textarea class="form-control font-monospace ds-ask-input" id="ask-question" name="question" rows="14" maxlength="{{ longest }}" spellcheck="false">{{ s.text }}</textarea>
+    <div class="form-hint mt-1">{% if plain %}Your own names and addresses are in it, because Settings allows that for Ollama. Passwords and tokens are masked.
+      {% else %}Names and addresses are replaced by words such as SITE_1. The hub puts the real ones back into the answer. Read it through: it can't know everything that is private to you.{% endif %}</div>
+    <div class="d-flex flex-wrap align-items-center gap-3 mt-3"><button class="btn btn-primary" type="submit" name="action" value="send"{% if not left %} disabled{% endif %}>Send to {{ ai.name }}</button>
+      <span class="text-secondary">{{ left }} question{{ 's' if left != 1 }} left in these 24 hours</span></div>
+    <details class="mt-3"><summary>The instructions sent with it</summary><pre class="ds-ask-text mt-2 mb-0">{{ system }}</pre></details>
+  </form>
+  {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

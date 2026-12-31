@@ -1,0 +1,2 @@
+# For questions to Claude (Settings, AI). Only the hub's container installs this: a host with a collector never needs it.
+anthropic==2.25.0

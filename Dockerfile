@@ -16,14 +16,14 @@ RUN useradd --system --uid 10001 --user-group --home-dir /data --no-create-home 
         --shell /usr/sbin/nologin daemonsight \
     && install -d -m 0750 -o daemonsight -g daemonsight /data
 
-COPY requirements.txt /tmp/requirements.txt
+COPY requirements.txt requirements-ai.txt /tmp/
 RUN python -m venv /opt/daemonsight/venv \
-    && /opt/daemonsight/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
+    && /opt/daemonsight/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt -r /tmp/requirements-ai.txt
 
 COPY pyproject.toml README.md LICENSE /tmp/src/
 COPY src /tmp/src/src
 RUN /opt/daemonsight/venv/bin/pip install --no-cache-dir --no-deps /tmp/src \
-    && rm -rf /tmp/src /tmp/requirements.txt \
+    && rm -rf /tmp/src /tmp/requirements.txt /tmp/requirements-ai.txt \
     && echo "${REVISION}" | cut -c1-7 > /opt/daemonsight/REVISION
 
 COPY packaging/docker/hub.toml /etc/daemonsight/hub.toml
