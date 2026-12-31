@@ -7,7 +7,7 @@ Not applied by any script. The owner sets these in the repository's web UI.
 Settings via the gear next to "About" on the repository page (350 characters at most; keep it near 140, since the mobile app and search results cut longer text).
 
 ```
-Self-hosted security dashboard for Linux servers, Docker, Unraid and OPNsense: what's exposed, which CVEs matter, and how to fix them.
+Logs you can understand, and guidance on how to fix what they show. Self-hosted, for Linux servers, Docker, Unraid, OPNsense and UniFi.
 ```
 
 ## Topics
@@ -15,7 +15,7 @@ Self-hosted security dashboard for Linux servers, Docker, Unraid and OPNsense: w
 At most 20, lowercase letters, numbers and hyphens (GitHub Docs: classifying your repository with topics).
 
 ```
-self-hosted homelab security attack-surface vulnerability-scanner cve docker unraid opnsense crowdsec fail2ban caddy linux server-monitoring dashboard python fastapi htmx
+self-hosted homelab logs syslog log-management security attack-surface cve docker unraid opnsense unifi crowdsec fail2ban caddy linux server-monitoring dashboard python fastapi htmx
 ```
 
 ## Social preview

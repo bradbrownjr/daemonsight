@@ -1,0 +1,41 @@
+{% extends "shell.html" %}
+{% from "_case.html" import help %}
+{% block body %}
+<main id="main">
+<section class="hero"><div class="wide">
+  <h1>{{ site.tagline }}</h1>
+  <p class="lede">{{ site.about }} You run it yourself, and your logs stay with you.</p>
+  <p class="go"><a class="button" href="/start/">Start here</a><a class="button quiet" href="/fix/">Fix a problem now</a></p>
+</div></section>
+<section class="wide show" aria-label="An example">
+  <div class="show-raw"><p class="log-tag">What the log says</p><pre>{{ demo.raw }}</pre></div>
+  <div class="show-plain"><p class="log-tag">What DaemonSight says</p><h2>{{ demo.shown }}</h2>{{ help(demo) }}</div>
+</section>
+<section class="wide two">
+  <div><h2>Ten thousand lines, one problem</h2>
+    <p>Lines that say the same thing are counted as one problem, with when it started, how often it happened and when it last did. You see what keeps going wrong, and not what scrolled past last.</p>
+    <p>When you've fixed it, mark it resolved. It leaves the list and comes back if it happens again.</p>
+    <p><a href="/start/first-problem/">How to fix your first problem</a></p></div>
+  <picture><source media="(max-width: 40rem)" srcset="/static/problems-phone.png"><img src="/static/problems.png" alt="The list of repeated problems in DaemonSight. The first one is open and shows what it means and what to do."></picture>
+</section>
+<section class="wide"><h2>Fix common problems</h2>
+  <ul class="cards">{% for p in fixes[:6] %}<li><a href="{{ p.url }}"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></a></li>{% endfor %}</ul>
+  <p><a href="/fix/">All {{ fixes|length }} kinds of problems</a></p></section>
+<section class="wide"><h2>It also finds what isn't in a log yet</h2>
+  <dl class="facts">
+    <div><dt>What the internet can reach</dt><dd>Open ports, forwards and sites, checked against your firewall.</dd></div>
+    <div><dt>What needs an update</dt><dd>Packages and container images with known holes, and how soon to fix them.</dd></div>
+    <div><dt>Who can get in</dt><dd>SSH keys, accounts and sudo rules, and a note when one is new.</dd></div>
+    <div><dt>What was busy, and why</dt><dd>CPU, memory, disk and network for up to a year, with the programs behind each peak.</dd></div>
+  </dl></section>
+<section class="wide"><h2>What it reads</h2>
+  <table class="reads"><tbody>
+    <tr><th scope="row">Debian, Ubuntu, Fedora</th><td>A small collector on the host</td></tr>
+    <tr><th scope="row">Unraid, OPNsense, UniFi, GitHub</th><td>Their own API, with a key you make for it. Nothing to install</td></tr>
+    <tr><th scope="row">Docker, Caddy, fail2ban, CrowdSec</th><td>On the hosts above</td></tr>
+    <tr><th scope="row">Anything that sends syslog</th><td>Its logs</td></tr>
+  </tbody></table>
+  <p>It reads your systems and doesn't change them. The steps are for you to carry out. Each explanation of a log message names its source, and a message that has none yet gets a web search with your names and addresses left out.</p>
+  <p class="go"><a class="button" href="/start/">Start here</a></p></section>
+</main>
+{% endblock %}

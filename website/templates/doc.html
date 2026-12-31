@@ -1,0 +1,14 @@
+{% extends "shell.html" %}
+{% macro contents() %}{% for s in nav %}<h2>{{ s.title }}</h2><ul>{% for p in s.pages %}<li><a href="{{ p.url }}"{% if p.url == url %} aria-current="page"{% endif %}>{{ p.short }}</a></li>{% endfor %}</ul>{% endfor %}{% endmacro %}
+{% block body %}
+<div class="wide doc">
+  <nav class="side" aria-label="Contents">{{ contents() }}</nav>
+  <main id="main">
+    <details class="side-small"><summary>Contents</summary><nav aria-label="Contents">{{ contents() }}</nav></details>
+    <h1>{{ page.title }}</h1>
+    <p class="lede">{{ page.summary }}</p>
+    {% block text %}{% endblock %}
+    {% if before or after %}<nav class="turn" aria-label="Next and previous">{% if before %}<a href="{{ before.url }}"><small>Before</small>{{ before.title }}</a>{% endif %}{% if after %}<a class="next" href="{{ after.url }}"><small>Next</small>{{ after.title }}</a>{% endif %}</nav>{% endif %}
+  </main>
+</div>
+{% endblock %}

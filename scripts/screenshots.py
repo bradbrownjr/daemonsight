@@ -565,6 +565,8 @@ def take(base: str, out: Path) -> None:
         shoot(page, base + "/h/web-01/images", out / "collector-images.png", limit=960)
         shoot(page, base + "/h/github/alerts", out / "github-alerts.png", limit=960)
         shoot(page, base + "/logs", out / "logs.png", limit=960)
+        page.locator("#problems details summary").first.click()          # for the site (website/)
+        page.locator("#problems").screenshot(path=str(out / "problems.png"))
         ctx.close()
 
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, **opts)
@@ -579,6 +581,10 @@ def take(base: str, out: Path) -> None:
         page.goto(base + "/h/web-01/images")
         settle(page)
         page.screenshot(path=str(out / "collector-images-phone.png"), full_page=True)
+        page.goto(base + "/logs")
+        settle(page)
+        page.locator("#problems details summary").first.click()
+        page.locator("#problems").screenshot(path=str(out / "problems-phone.png"))
         ctx.close()
         browser.close()
     for f in sorted(out.glob("*.png")):

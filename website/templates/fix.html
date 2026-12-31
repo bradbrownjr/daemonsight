@@ -1,0 +1,12 @@
+{% extends "doc.html" %}
+{% from "_case.html" import lines, help %}
+{% block text %}
+{% if page.cases|length > 2 %}<ul class="jump">{% for c in page.cases %}<li><a href="#{{ c.id }}">{{ c.title }}</a></li>{% endfor %}</ul>{% endif %}
+{% for c in page.cases %}
+<section class="case" id="{{ c.id }}">
+  <h2>{{ c.title }}</h2>
+  {{ lines(c) }}
+  {{ help(c) }}
+</section>
+{% endfor %}
+{% endblock %}

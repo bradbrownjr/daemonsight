@@ -7,7 +7,7 @@
 
 <h1 align="center">DaemonSight</h1>
 
-<p align="center"><strong>Self-hosted security dashboard for Linux servers, Docker, Unraid, OPNsense and UniFi</strong></p>
+<p align="center"><strong>Logs you can understand, and guidance on how to fix what they show</strong></p>
 
 <p align="center">
   <a href="https://github.com/bradbrownjr/daemonsight/actions/workflows/image.yml"><img src="https://github.com/bradbrownjr/daemonsight/actions/workflows/image.yml/badge.svg" alt="Hub image build status"></a>
@@ -22,18 +22,20 @@
 
 ## What it is
 
-DaemonSight is a self-hosted dashboard for home-lab and small-business admins
-who run a VPS, Docker hosts, Unraid, an OPNsense firewall or UniFi Wi-Fi. It shows each
-server's attack surface (what the internet can reach), the packages and
-container images with known CVEs, and what changed, all from one hub. It reads
-the tools already on each server, checks them against each other and says what
-to do about the gaps.
+DaemonSight collects the logs of your servers, firewall and containers in one
+place, says in plain words what a problem means, and lists the steps to fix it.
+It is self-hosted, for home-lab and small-business admins who run a VPS, Docker
+hosts, Unraid, an OPNsense firewall or UniFi Wi-Fi.
+
+It also finds what isn't in a log yet: what the internet can reach, which
+packages and container images have known CVEs, who can get in, and what changed.
 
 **Who it is for:** one person or a small team that runs its own servers and wants
 one list of what to fix, without a SIEM.
 
 ## Why DaemonSight
 
+- Repeated errors count as one problem, with what it means, what to do and where that comes from. Mark it resolved, and it comes back only if it happens again.
 - One place for findings across all your hosts, each with the command that fixes it.
 - What the internet can actually reach: listening ports, Caddy routes, port forwards and, if you turn it on, Shodan.
 - Every update finding gets a deadline from CISA BOD 26-04 (exposure, KEV, SSVC), not a CVSS score.
@@ -102,7 +104,7 @@ Steps, options, reverse proxies, updating and removal: [docs/INSTALL.md](docs/IN
 
 ## Status
 
-Phase 3 of 5: package updates, CVE matching and the first part of container image scanning are built. See the [phases](docs/DESIGN.md#phases) for what is next.
+In daily use at version 0.1, and it changes often. Logs with guidance, usage and history charts, package and container image CVEs, and alerts are built. Scheduled reports, a `.deb` package and a Windows agent are planned: see the [phases](docs/DESIGN.md#phases).
 
 ## Security
 
