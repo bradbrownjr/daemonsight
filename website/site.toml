@@ -1,9 +1,9 @@
-# The public site. `address` is where it is published, without a slash at the end. For a domain of its own, change it here and
+# The public site. `address` is where it is published, without a slash at the end. To move it, change it here and
 # set the domain under Settings, Pages in the repository.
 title = "DaemonSight"
 tagline = "Logs you can understand, and guidance on how to fix what they show."
 about = "DaemonSight collects the logs of your servers, firewall and containers in one place, says in plain words what a problem means, and lists the steps to fix it."
-address = "https://bradbrownjr.github.io/daemonsight"
+address = "https://daemonsight.us"
 repo = "https://github.com/bradbrownjr/daemonsight"
 
 [[nav]]
