@@ -8,6 +8,7 @@
   </div>
   <div class="d-flex flex-wrap gap-2">
     {% if hub and v.host.kind %}<a class="btn" href="/remotes/{{ v.host.id }}/edit">Edit system</a>{% endif %}
+    {% if hub and v.host.kind not in ("unifi", "github") %}<a class="btn" href="/usage?host={{ v.host.id }}">Usage over time</a>{% endif %}
     <a class="btn" href="{{ base }}/report">Report: what to do</a>
   </div>
 </div>

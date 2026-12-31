@@ -287,7 +287,7 @@
   }
   function chartLeave(figure) { chartOver = false; chartMark(null, null, "ds-bar-on"); chartTip(figure, null); }
   function initCharts() {
-    each(document.querySelectorAll(".ds-chart:not([data-ds-ready])"), function (figure) {
+    each(document.querySelectorAll(".ds-chart:not([data-ds-ready]):not([data-ds-use])"), function (figure) {
       figure.setAttribute("data-ds-ready", "");
       var plot = figure.querySelector(".ds-chart-plot"), links = figure.querySelectorAll("a.ds-bar");
       each(links, function (a, i) { a.setAttribute("tabindex", i === links.length - 1 ? "0" : "-1"); });
@@ -333,6 +333,85 @@
     window.location.href = d.figure.getAttribute("data-ds-chart").replace("WINDOW", bars[lo].getAttribute("data-a") + "-" + bars[hi].getAttribute("data-b"));
   });
   document.addEventListener("pointercancel", function () { if (chartDrag) { chartMark(null, null, "ds-bar-sel"); chartLeave(chartDrag.figure); chartDrag = null; } });
+  // The Usage page: lines instead of bars. The same time is marked on every chart, a drag zooms in, and the arrow keys move along.
+  function initUse() {
+    var card = document.querySelector("[data-ds-edges]:not([data-ds-ready])");
+    if (!card) return;
+    card.setAttribute("data-ds-ready", "");
+    var edges = JSON.parse(card.getAttribute("data-ds-edges")), n = edges.length - 1, NS = "http://www.w3.org/2000/svg", drag = null;
+    var figures = Array.prototype.map.call(card.querySelectorAll("[data-ds-use]"), function (f) {
+      var plot = f.querySelector(".ds-use"), at = document.createElementNS(NS, "line"), box = document.createElementNS(NS, "rect");
+      at.setAttribute("class", "ds-use-now"); at.setAttribute("y1", 6); at.setAttribute("y2", 126);
+      box.setAttribute("class", "ds-use-sel"); box.setAttribute("y", 6); box.setAttribute("height", 120);
+      at.setAttribute("visibility", "hidden"); box.setAttribute("visibility", "hidden");
+      plot.appendChild(box); plot.appendChild(at);
+      plot.setAttribute("tabindex", "0");
+      return { figure: f, plot: plot, at: at, box: box, unit: f.getAttribute("data-ds-use"), points: JSON.parse(f.getAttribute("data-ds-points")), i: n - 1 };
+    });
+    function amount(v, unit) {
+      if (unit === "pct") return (v < 10 ? v.toFixed(1) : Math.round(v)) + "%";
+      return v >= 1e9 ? (v / 1e9).toFixed(1) + " Gbit/s" : v >= 1e6 ? (v / 1e6).toFixed(1) + " Mbit/s" : v >= 1e3 ? (v / 1e3).toFixed(1) + " kbit/s" : Math.round(v) + " bit/s";
+    }
+    function clear() {
+      each(figures, function (g) {
+        var tip = g.figure.querySelector(".ds-chart-tip");
+        if (tip) tip.remove();
+        g.at.setAttribute("visibility", "hidden"); g.box.setAttribute("visibility", "hidden");
+      });
+    }
+    function show(g, i, from) {
+      var lo = from === undefined ? i : Math.min(i, from), hi = from === undefined ? i : Math.max(i, from), p = g.points[i];
+      g.i = i;
+      each(figures, function (o) {
+        o.at.setAttribute("visibility", "visible");
+        o.at.setAttribute("x1", (i + 0.5) * 100 / n + "%"); o.at.setAttribute("x2", (i + 0.5) * 100 / n + "%");
+        o.box.setAttribute("visibility", from === undefined ? "hidden" : "visible");
+        o.box.setAttribute("x", lo * 100 / n + "%"); o.box.setAttribute("width", (hi - lo + 1) * 100 / n + "%");
+      });
+      var tip = g.figure.querySelector(".ds-chart-tip");
+      if (!tip) { tip = document.createElement("div"); tip.className = "ds-chart-tip"; tip.setAttribute("role", "status"); g.figure.appendChild(tip); }
+      tip.textContent = "";
+      each([timeSpan(new Date(edges[lo] * 1000), new Date(edges[hi + 1] * 1000)), from !== undefined ? "" : p ? "average " + amount(p[0], g.unit) : "no figures", from === undefined && p ? "highest " + amount(p[1], g.unit) : ""], function (text, k) {
+        if (!text) return;
+        var row = document.createElement(k === 1 ? "strong" : "div");
+        row.textContent = text;
+        tip.appendChild(row);
+      });
+      var box = g.figure.getBoundingClientRect(), plot = g.plot.getBoundingClientRect(), x = plot.left - box.left + (i + 0.5) * plot.width / n, left = x + 10;
+      if (left + tip.offsetWidth > box.width) left = x - tip.offsetWidth - 10;
+      tip.style.left = Math.max(0, left) + "px";
+    }
+    function zoom(a, b) { window.location.href = card.getAttribute("data-ds-pattern").replace("WINDOW", edges[Math.min(a, b)] + "-" + edges[Math.max(a, b) + 1]); }
+    each(figures, function (g) {
+      function slot(e) { var r = g.plot.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) * n / r.width))); }
+      g.plot.addEventListener("pointermove", function (e) { if (drag && drag.g !== g) return; if (!drag) clear(); show(g, slot(e), drag ? drag.from : undefined); });
+      g.plot.addEventListener("pointerleave", function (e) { if (!drag && e.pointerType !== "touch") clear(); });
+      g.plot.addEventListener("pointerdown", function (e) {
+        if (e.pointerType === "touch") { clear(); show(g, slot(e)); return; }
+        if (e.button !== 0) return;
+        e.preventDefault();
+        drag = { g: g, from: slot(e) };
+        g.plot.setPointerCapture(e.pointerId);
+      });
+      g.plot.addEventListener("pointerup", function (e) {
+        var d = drag;
+        drag = null;
+        if (d && slot(e) !== d.from) zoom(d.from, slot(e)); else if (d) { clear(); show(g, slot(e)); }
+      });
+      g.plot.addEventListener("pointercancel", function () { drag = null; clear(); });
+      g.plot.addEventListener("focus", function () { if (g.plot.matches(":focus-visible")) { clear(); show(g, g.i); } });
+      g.plot.addEventListener("blur", clear);
+      g.plot.addEventListener("keydown", function (e) {
+        var to = { ArrowLeft: g.i - 1, ArrowRight: g.i + 1, Home: 0, End: n - 1 }[e.key];
+        if (e.key === "Escape") { clear(); return; }
+        if (to === undefined) return;
+        e.preventDefault();
+        clear();
+        show(g, Math.max(0, Math.min(n - 1, to)));
+      });
+    });
+  }
+
   function chartsHeld() {
     var all = document.getElementById("log-charts");
     return logPaused || document.hidden || chartOver || !!chartDrag || !!(all && all.contains(document.activeElement));
@@ -357,6 +436,7 @@
   function initLog() {
     localTimes();
     initCharts();
+    initUse();
     var button = document.getElementById("log-pause");
     if (!button) return;
     button.addEventListener("click", function () { logPaused = !logPaused; logState(); });
@@ -614,7 +694,7 @@
           (popoverOpen() || document.querySelector("details.ds-accept[open], details.ds-hold[open]") || (elt.id === "log-live" && logHeld()) ||
             (elt.id === "log-charts" && chartsHeld()))) e.preventDefault();
     });
-    document.body.addEventListener("htmx:afterSettle", function () { applyAll(); localTimes(); initCharts(); logState(); });
+    document.body.addEventListener("htmx:afterSettle", function () { applyAll(); localTimes(); initCharts(); initUse(); logState(); });
     initLog();
     initMenu();
     initAccount();

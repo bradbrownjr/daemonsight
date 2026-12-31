@@ -85,6 +85,7 @@ class FakeUnraid:
             unraid.Q_ME: load(f"me_{role}"), unraid.Q_PROBE: load("probe"), unraid.Q_SYSTEM: load("system"),
             unraid.Q_ARRAY: load("array"), unraid.Q_DOCKER: load("docker"), unraid.Q_FOLDERS: load("folders"), unraid.Q_VMS: load("vms"),
             unraid.Q_UPS: load("ups"), unraid.Q_DISKS: load("disks"), unraid.Q_NOTIFICATIONS: load("notifications"),
+            unraid.Q_NETWORK: load("network"),
         }
         self.errors: dict[str, list] = {}      # query -> GraphQL errors to add
         # The statistics subscription (WebSocket). `stats` is the list of `dockerContainerStats` payloads one tick

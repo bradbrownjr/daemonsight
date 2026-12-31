@@ -1,0 +1,32 @@
+{
+ "data": {
+  "metrics": {
+   "network": [
+    {
+     "name": "lo",
+     "operstate": "unknown",
+     "bytesReceived": "900",
+     "bytesSent": "900"
+    },
+    {
+     "name": "br0",
+     "operstate": "up",
+     "bytesReceived": "5000000",
+     "bytesSent": "1000000"
+    },
+    {
+     "name": "docker0",
+     "operstate": "up",
+     "bytesReceived": "70",
+     "bytesSent": "70"
+    },
+    {
+     "name": "veth1a2b3c4",
+     "operstate": "up",
+     "bytesReceived": "7",
+     "bytesSent": "7"
+    }
+   ]
+  }
+ }
+}

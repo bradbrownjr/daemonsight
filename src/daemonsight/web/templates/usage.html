@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_macros.html" import info_button, info_panel %}
+{% block title %}Usage · DaemonSight{% endblock %}
+{% macro drawing(c, height) %}<svg class="ds-stretch" width="100%" height="{{ height }}" viewBox="0 0 {{ c.n }} 100" preserveAspectRatio="none" aria-hidden="true">{% for p in c.areas %}<polygon class="ds-area" points="{{ p }}"/>{% endfor %}{% for p in c.lines %}<polyline class="ds-line" points="{{ p }}"/>{% endfor %}</svg>{% endmacro %}
+{% macro when(at, text) %}<time datetime="{{ at }}" data-ds-clock>{{ text }}</time>{% endmacro %}
+{% macro chart(c) %}
+<figure class="ds-chart" data-ds-use="{{ c.unit }}" data-ds-points="{{ c.data }}">
+  <figcaption><strong>{{ c.title }}</strong> <span class="text-secondary">{{ c.sub }}</span></figcaption>
+  <div class="ds-chart-row mt-2">
+    <svg class="ds-chart-axis" height="146" aria-hidden="true">{% for a in c.axis %}<text x="48" y="{{ 6 + a.y * 1.2 + 4 }}" text-anchor="end">{{ a.text }}</text>{% endfor %}</svg>
+    <svg class="ds-chart-plot ds-use" height="146" role="img" aria-label="{{ c.title }} over time: {{ c.sub }}">
+      <svg y="6" width="100%" height="120" class="ds-stretch">{% for a in c.axis %}<line x1="0" x2="100%" y1="{{ a.y }}%" y2="{{ a.y }}%" class="{{ 'ds-chart-base' if loop.last else 'ds-chart-grid' }}"/>{% endfor %}{{ drawing(c, 120) }}</svg>
+      {% for t in v.ticks %}<text x="{{ t.x }}" y="142" text-anchor="middle" data-ds-tick="{{ 'day' if t.day else 'time' }}" data-ds-at="{{ t.iso }}"{% if t.odd %} class="ds-tick-odd"{% endif %}>{{ t.text }}</text>{% endfor %}
+    </svg>
+  </div>
+</figure>
+{% endmacro %}
+{% macro ranks(rows) %}<ul>{% for x in rows %}<li class="ds-rank"><span>{{ x.text }}</span><span>{{ x.n }}</span><svg height="6" aria-hidden="true"><rect class="ds-bar-all" width="{{ x.w }}%" height="6"/></svg></li>{% endfor %}</ul>{% endmacro %}
+
+{% block content %}
+<div class="mb-4 d-flex flex-wrap justify-content-between align-items-end gap-3">
+  <div><div class="page-pretitle">{% if v.chosen %}Usage · {{ v.one.what }}{% else %}CPU, memory, disk and network over time{% endif %}</div><h1 class="page-title">{{ v.chosen or 'Usage' }}</h1></div>
+  <div class="d-flex flex-wrap align-items-end gap-2">
+    <form method="get" action="/usage" class="d-flex align-items-end gap-2 m-0"><input type="hidden" name="period" value="{{ v.period }}">
+      <div><label class="form-label" for="usage-host">System</label><select class="form-select" id="usage-host" name="host"><option value="">All systems</option>{% for h in v.hosts %}<option{% if h == v.chosen %} selected{% endif %}>{{ h }}</option>{% endfor %}</select></div>
+      <button class="btn" type="submit">Show</button></form>
+    <div class="btn-group" role="group" aria-label="Period">{% for p in v.periods %}<a class="btn{{ ' active' if p.on }}"{% if p.on %} aria-current="true"{% endif %} href="{{ p.url }}">{{ p.text }}</a>{% endfor %}</div>
+  </div>
+</div>
+{% if v.first %}<p class="text-secondary">The history starts {{ v.first }}.</p>{% endif %}
+{% if v.view %}<ul class="ds-chips mb-3" aria-label="Narrowed to"><li><span class="ds-chip-text"><time datetime="{{ v.view['from'] }}" data-ds-until="{{ v.view.to }}">{{ v.view.text }}</time></span><a class="btn btn-sm" href="{{ v.view.off }}">Remove</a></li></ul>{% endif %}
+
+{% if v.empty %}<section class="card mb-4"><div class="card-body text-secondary">There are no averages yet. The first appear a minute after a system reports.</div></section>
+
+{% elif v.chosen %}{% set o = v.one %}
+{% if o.old %}<p><strong>This host needs the newest DaemonSight to tell its own CPU and memory from its server's.</strong></p>{% endif %}
+<section class="card mb-4 ds-calm" id="charts" aria-labelledby="charts-title" data-ds-edges="{{ v.edges }}" data-ds-pattern="{{ v.pattern }}">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="charts-title">Over time{{ info_button("charts-info", "How to use the charts") }}</h2>
+    {{ info_panel("charts-info", "How to use the charts", "The line is the average of each " ~ v.span ~ ", the shaded part goes up to the highest reading in it. Drag across a chart to zoom in. With the keyboard, the arrow keys move along a chart. The network charts have the scale of the averages, so a short burst can go past the top. A dot is something DaemonSight recorded about this system, such as a finding or an update.") }}
+    <div class="card-actions text-secondary">Averages of {{ '1 ' if v.span in ('hour', 'day') }}{{ v.span }}</div></div>
+  <div class="card-body">
+    {% for c in o.charts %}{{ chart(c) }}
+    {% if loop.last and o.marks %}<div class="ds-chart-row"><div class="ds-chart-axis"></div><svg class="ds-chart-plot" height="16" role="img" aria-label="{{ o.marks|length }} times something changed">{% for m in o.marks %}<circle class="ds-mark" cx="{{ m.x }}" cy="8" r="4"><title>{{ m.text }}</title></circle>{% endfor %}</svg></div>
+    <div class="text-secondary small"><svg width="8" height="8" aria-hidden="true"><circle class="ds-mark" cx="4" cy="4" r="4"/></svg> Something changed on this system</div>{% endif %}{% endfor %}
+    {% if o.net %}<div class="ds-pair">{% for c in o.net %}{{ chart(c) }}{% endfor %}</div>{% endif %}
+    {% if not o.charts and not o.net %}<span class="text-secondary">There are no figures in this period.</span>
+    {% else %}<div class="text-secondary small mt-2 ds-js-only ds-mouse">Drag across a chart to zoom in on that time.</div>{% endif %}
+  </div>
+  {% if o.logs %}<div class="card-footer"><a href="{{ o.logs }}">Log lines from this time</a></div>{% endif %}
+</section>
+
+{% if o.busy %}<section class="card mb-4 ds-calm" id="busy" aria-labelledby="busy-title">
+  <div class="card-header"><h2 class="card-title" id="busy-title">Busiest times</h2><div class="card-actions text-secondary">CPU at {{ o.busy.limit }}% or more{% if o.busy.total > o.busy.rows|length %}, {{ o.busy.rows|length }} of {{ o.busy.total }}{% endif %}</div></div>
+  {% if o.busy.rows %}<div class="table-responsive"><table class="table card-table">
+    <thead><tr><th>Started</th><th class="text-end">Lasted</th><th class="text-end">Average</th><th class="text-end">Highest</th>{% if o.busy.containers %}<th>Used the most</th>{% endif %}<th>Changed on this system then</th></tr></thead>
+    <tbody>{% for x in o.busy.rows %}<tr><td class="text-nowrap" data-label="Started"><a href="{{ x.url }}">{{ when(x['from'], x.text) }}</a></td><td class="text-end text-nowrap" data-label="Lasted">{{ x.lasted }}</td><td class="text-end" data-label="Average">{{ x.avg }}</td><td class="text-end" data-label="Highest">{{ x.high }}</td>
+      {% if o.busy.containers %}<td data-label="Used the most">{% if x.used %}{% for c in x.used.cpu[:3] %}<div class="ds-used">{{ c.text }} <span class="text-secondary">{{ c.n }}</span></div>{% endfor %}{% if x.used.rest %}<div class="text-secondary small">Outside containers {{ x.used.rest }}</div>{% endif %}{% else %}<span class="text-secondary">Not recorded yet</span>{% endif %}</td>{% endif %}
+      <td data-label="Changed then">{% for e in x.changed %}<div>{{ e.title }} <span class="text-secondary small">{{ when(e.at, e.text) }}</span></div>{% else %}<span class="text-secondary">Nothing</span>{% endfor %}{% if x.more %}<div class="text-secondary small">and {{ x.more }} more</div>{% endif %}{% if x.logs %}<a class="small" href="{{ x.logs }}">Log lines</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<div class="card-body">Never in this period. The busiest {{ o.busy.span }} averaged {{ o.busy.most.avg }}, from <a href="{{ o.busy.most.url }}">{{ when(o.busy.most['from'], o.busy.most.text) }}</a>.</div>{% endif %}
+</section>{% endif %}
+
+{% if o.changed %}<section class="card mb-4 ds-calm" id="changed" aria-labelledby="changed-title">
+  <div class="card-header"><h2 class="card-title" id="changed-title">Changed in this time</h2></div>
+  <div class="list-group list-group-flush">{% for e in o.changed %}<div class="list-group-item">{{ e.title }} <span class="text-secondary small">{{ when(e.at, e.text) }}</span></div>{% endfor %}</div>
+</section>{% endif %}
+
+{% if o.containers %}{% set c = o.containers %}<section class="card mb-4 ds-calm" id="containers" aria-labelledby="containers-title">
+  <div class="card-header"><h2 class="card-title" id="containers-title">Containers using the most {{ 'in this time' if v.view else 'now' }}</h2></div>
+  <div class="card-body ds-ranks ds-ranks-wide">
+    <div><h3>CPU, share of the whole server</h3>{{ ranks(c.cpu) }}<p class="text-secondary small mb-0 mt-2">All containers together {{ c.all }}{% if c.rest %}. Everything else, such as the server itself and virtual machines, {{ c.rest }}{% endif %}</p></div>
+    <div><h3>Memory</h3>{{ ranks(c.mem) }}<p class="text-secondary small mb-0 mt-2">All containers together {{ c.mem_all }}</p></div>
+  </div>
+</section>{% endif %}
+
+{% if o.disks %}<section class="card mb-4 ds-calm" id="disks" aria-labelledby="disks-title">
+  <div class="card-header"><h2 class="card-title" id="disks-title">Disks</h2></div>
+  <div class="table-responsive"><table class="table table-vcenter card-table ds-disks"><thead><tr><th>Disk</th><th class="text-end">Full</th><th>In this period</th><th>0 to 100%</th></tr></thead>
+    <tbody>{% for d in o.disks %}<tr><td data-label="Disk">{{ d.name }}</td><td class="text-end" data-label="Full">{{ d.now }}</td><td data-label="In this period">{{ d.change }}</td><td data-label="0 to 100%"><svg width="100%" height="29" class="ds-stretch" aria-hidden="true">{{ drawing(d, 28) }}<line x1="0" x2="100%" y1="28.5" y2="28.5" class="ds-chart-base"/></svg></td></tr>{% endfor %}</tbody></table></div>
+</section>{% endif %}
+
+{% else %}
+<section class="card mb-4 ds-calm" id="charts" aria-label="All systems">
+  <div class="table-responsive"><table class="table card-table ds-systems"><thead><tr><th>System</th><th>CPU</th><th>Memory</th><th>Disk</th><th>Network, in and out</th></tr></thead>
+    <tbody>{% for r in v.rows %}<tr><td data-label="System"><a href="{{ r.url }}">{{ r.host }}</a><div class="text-secondary small">{{ r.what }}</div></td>
+      {% for name, c in r.cells %}<td data-label="{{ name }}">{% if c.big %}<div><span class="ds-cell-n">{{ c.big }}</span> <span class="text-secondary small">{{ c.small }}</span></div><svg width="100%" height="53" class="ds-stretch" aria-hidden="true">{{ drawing(c, 52) }}<line x1="0" x2="100%" y1="52.5" y2="52.5" class="ds-chart-base"/></svg>{% else %}<span class="text-secondary small">{{ c.none }}</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  <div class="card-footer text-secondary small">Line: average of {{ 'each ' if v.span in ('hour', 'day') }}{{ v.span }}. Shaded: the highest reading in it. CPU, memory and disk go from 0 to 100%. Each network chart has its own scale.{% if v.without %} Without figures: {{ v.without|join(', ') }}.{% endif %}</div>
+</section>
+{% endif %}
+{% endblock %}

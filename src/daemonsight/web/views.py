@@ -411,7 +411,7 @@ def overview(conn, cfg: Config) -> dict:
         "glance": glance,
         "sources": {name: _source_state(snaps, name)
                     for name in ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages")},
-        "src": {name: prov.section(name, cfg) for name in ("system", "findings", "events")},
+        "src": {name: prov.section(name, cfg, {"own": bool(sysd and sysd.get("own"))}) for name in ("system", "findings", "events")},
     }
 
 

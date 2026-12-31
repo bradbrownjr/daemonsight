@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
@@ -48,6 +48,30 @@ CREATE TABLE IF NOT EXISTS metrics (
     value REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS metrics_by_name ON metrics (host, name, ts);
+
+-- Averages of the points above, on a hub (usage.py). step is 600 or 3600 seconds, high the highest point, n how many there were.
+CREATE TABLE IF NOT EXISTS usage (
+    host TEXT NOT NULL,
+    name TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    ts   INTEGER NOT NULL,
+    avg  REAL NOT NULL,
+    high REAL NOT NULL,
+    n    INTEGER NOT NULL,
+    PRIMARY KEY (host, name, step, ts)
+) WITHOUT ROWID;
+
+-- The containers that used the most in the same times. cpu (percent of the server) and mem (bytes) are sums of n readings.
+CREATE TABLE IF NOT EXISTS usage_top (
+    host TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    ts   INTEGER NOT NULL,
+    name TEXT NOT NULL,   -- '' is all containers together
+    cpu  REAL NOT NULL,
+    mem  REAL NOT NULL,
+    n    INTEGER NOT NULL,
+    PRIMARY KEY (host, step, ts, name)
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS findings (
     id          INTEGER PRIMARY KEY,
@@ -351,6 +375,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         if "host_use" not in {r[1] for r in conn.execute("PRAGMA table_info(notify_channels)")}:
             conn.execute("ALTER TABLE notify_channels ADD COLUMN host_use INTEGER NOT NULL DEFAULT 0")
         # Version 14 databases have no access_seen or key_names (the script above created them, schema 15).
+        # Version 15 databases have no usage or usage_top (the script above created them, schema 16).
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

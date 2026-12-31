@@ -188,6 +188,7 @@ class RetentionConfig:
     """How long the database keeps history: on a host its collector prunes,
     on a hub the hub prunes every host's rows. 0 keeps for good."""
     metrics_hours: int = 48          # chart points: about 1 a second per host
+    usage_days: int = 365            # the averages of the Usage page, on a hub
     events_days: int = 0             # "Recent changes"
     resolved_findings_days: int = 0  # findings that have cleared
 

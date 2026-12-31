@@ -177,6 +177,9 @@ FIELDS: tuple[Field, ...] = (
           "Blank: it is filled in with the address you are using when you save a channel."),
     Field("retention.metrics_hours", "Keep chart points for", "retention", "int",
           "Chart points, about one a second per host. 0 keeps them for good.", 0, 87600, unit="hours"),
+    Field("retention.usage_days", "Keep usage history for", "retention", "int",
+          "The averages of the Usage page. Averages of 10 minutes are kept for 31 days, averages of an hour for this long. "
+          "0 keeps those for good.", 0, 36500, unit="days"),
     Field("retention.events_days", "Keep Recent changes for", "retention", "int",
           "Events under Recent changes. 0 keeps them for good.", 0, 36500, unit="days"),
     Field("retention.resolved_findings_days", "Keep cleared findings for", "retention", "int",

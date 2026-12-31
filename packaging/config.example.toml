@@ -106,6 +106,7 @@
 # How long this install keeps history. On a host the collector prunes its
 # own rows; on a hub the hub prunes every host's. 0 keeps it for good.
 # metrics_hours = 48            # chart points, about one a second
+# usage_days = 365              # averages for the Usage page (a hub only)
 # events_days = 0               # "Recent changes"
 # resolved_findings_days = 0    # findings that have cleared (open ones stay)
 

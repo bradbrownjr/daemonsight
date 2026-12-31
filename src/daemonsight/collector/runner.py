@@ -212,7 +212,8 @@ class Collector:
         t = self.cfg.thresholds
         avg, n = db.metric_average(self.conn, self.host, "mem.percent", ts - t.memory_minutes * 60)
         expected = t.memory_minutes * 60 / max(self.cfg.collector.interval_system, 1)
-        ctx = {"mem_avg": avg if n >= expected * 0.8 else None, "eph": self.eph}
+        server, m = db.metric_average(self.conn, self.host, "server.mem.percent", ts - t.memory_minutes * 60)
+        ctx = {"mem_avg": avg if n >= expected * 0.8 else None, "server_mem_avg": server if m >= expected * 0.8 else None, "eph": self.eph}
         current = findings.evaluate(snaps, self.cfg, ctx) + homeban.rule(snaps, self.cfg, {"home": homeban.load(self.conn), "now": ts}) \
             + banhealth.rule(snaps, self.cfg, {"now": ts})
         if not self.cfg.upload.url:          # a host that uploads leaves these to its hub, which remembers and knows the keys' names

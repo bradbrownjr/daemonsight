@@ -349,17 +349,27 @@ def _chips(ask: Ask) -> list[dict]:
     return out
 
 
-def page(cfg: Config, conn, q: dict, now: float, logs: dict | None = None) -> dict:
-    """Everything the template shows. `logs` is the state of the log store, for links to the lines around a time."""
+def log_links(conn, logs: dict | None):
+    """A function that gives the address of a system's log lines between two times, or None when none are kept.
+    `logs` is the state of the log store."""
     from ..logs import senders
-    ask = Ask(conn, q, now)
     systems = set(senders.names(conn, logs["sources"]).values()) if logs else set()
     oldest = logs["oldest_day"] if logs else None
 
-    def log_url(host: str, at: float) -> str | None:
-        if host not in systems or not oldest or time.strftime("%Y-%m-%d", time.gmtime(at)) < oldest:
+    def link(host: str, a: int, b: int) -> str | None:
+        if host not in systems or not oldest or time.strftime("%Y-%m-%d", time.gmtime(b)) < oldest:
             return None
-        return "/logs?" + urlencode({"from": host, "view": f"{int(at) - 600}-{int(at) + 900}"}) + "#activity"
+        return "/logs?" + urlencode({"from": host, "view": f"{a}-{b}"}) + "#activity"
+    return link
+
+
+def page(cfg: Config, conn, q: dict, now: float, logs: dict | None = None) -> dict:
+    """Everything the template shows. `logs` is the state of the log store, for links to the lines around a time."""
+    ask = Ask(conn, q, now)
+    link = log_links(conn, logs)
+
+    def log_url(host: str, at: float) -> str | None:
+        return link(host, int(at) - 600, int(at) + 900)
 
     keep = settings.effective(cfg, conn).retention
     note = []

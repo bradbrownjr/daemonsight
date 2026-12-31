@@ -48,6 +48,7 @@ PATHS = {
     "temperature": "/api/diagnostics/system/system_temperature",
     "leases": "/api/dhcpv4/leases/search_lease",
     "arp": "/api/diagnostics/interface/get_arp",
+    "cpu": "/api/diagnostics/cpu_usage/stream",      # a stream: read_cpu
 }
 ALLOWED = frozenset(PATHS.values())
 
@@ -68,8 +69,8 @@ class Source:
 
 
 SOURCES: dict[str, Source] = {s.name: s for s in (
-    Source("opnsense_system", "Resources", "Lobby: Dashboard", ("resources", "disk", "temperature"), FAST,
-           "Lobby, Dashboard (the System Information and Disk widgets)"),
+    Source("opnsense_system", "Resources", "Lobby: Dashboard", ("resources", "disk", "temperature", "cpu"), FAST,
+           "Lobby, Dashboard (the System Information, Disk and CPU widgets)"),
     Source("opnsense_interfaces", "Interfaces", "Status: Interfaces", ("interfaces",), FAST, "Interfaces, Overview"),
     Source("opnsense_gateways", "Gateways", "System: Gateways", ("gateways",), FAST, "System, Gateways, Configuration"),
     Source("opnsense_wireguard", "WireGuard", "VPN: WireGuard: Status", ("wireguard",), FAST, "VPN, WireGuard, Status"),
@@ -289,6 +290,12 @@ def parse_gateways(d: dict) -> dict:
     return {"gateways": out}
 
 
+def _counters(d) -> dict:
+    """Bytes since the start, from the interface's statistics (core `OverviewController`)."""
+    d = d if isinstance(d, dict) else {}
+    return {"rx_bytes": num(d.get("bytes received")), "tx_bytes": num(d.get("bytes transmitted"))}
+
+
 def parse_interfaces(d) -> dict:
     out = []
     for e in [x for x in (d if isinstance(d, list) else []) if isinstance(x, dict)][:120]:
@@ -307,6 +314,7 @@ def parse_interfaces(d) -> dict:
         out.append({"id": ident, "name": text(e.get("description"), 60) or ident or device, "device": device,
                     "assigned": bool(ident), "enabled": bool(e.get("enabled")), "status": text(e.get("status"), 20),
                     "addresses": addrs[:8], "gateways": [text(g, 60) for g in (e.get("gateways") or [])][:6],
+                    **_counters(e.get("statistics")),
                     "link_type": text(e.get("link_type"), 20), "vlan": num(e.get("vlan_tag")),
                     "blocks_private": _flag(cfg.get("blockpriv")), "blocks_bogons": _flag(cfg.get("blockbogons"))})
     return {"interfaces": out}
@@ -488,7 +496,7 @@ def parse_system(responses: dict) -> dict:
         if v is not None:
             temps.append({"device": text(t.get("device"), 80), "celsius": v})
     return {"memory": {"total": total, "used": used, "percent": round(used / total * 100, 1) if total and used is not None else None},
-            "disks": disks, "temperatures": temps}
+            "disks": disks, "temperatures": temps, "cpu": responses.get("cpu")}
 
 
 def parse_leases(d: dict) -> dict:
@@ -554,8 +562,22 @@ async def read_source(rest: Rest, src: Source) -> dict:
     """GET every path of a source and parse it. Raises RemoteError (forbidden, auth, tls, unreachable, http)."""
     got = {}
     for key in src.paths:
-        got[key] = await rest.get(PATHS[key])
+        got[key] = await rest.get(PATHS[key]) if key != "cpu" else await read_cpu(rest)
     return parse(src.name, got)
+
+
+async def read_cpu(rest: Rest) -> dict | None:
+    """{"percent"}: how busy the firewall was over two seconds. OPNsense has this only as a stream for its dashboard, under the
+    same privilege. It is `iostat -w 1 cpu` (core scripts/system/cpu.py), whose first line is the average since the start, so that
+    one is skipped. None when it can't be read: the rest of the source does not depend on it."""
+    try:
+        got = [num(e.get("total")) for e in await rest.events(PATHS["cpu"], 3)][1:]
+    except RemoteError as exc:
+        if exc.kind in ("auth", "tls"):
+            raise
+        return None
+    got = [v for v in got if v is not None and 0 <= v <= 100]
+    return {"percent": round(sum(got) / len(got), 1)} if got else None
 
 
 def error_text(exc: Exception, *secrets: str | None) -> str:

@@ -532,7 +532,7 @@ def remove(conn, data_dir, remote_id: str, purge: bool = True) -> bool:
         conn.execute("DELETE FROM remotes WHERE id = ?", (remote_id,))
         conn.execute("DELETE FROM hosts WHERE id = ? AND kind IS NOT NULL", (remote_id,))
         if purge:
-            for table in ("snapshots", "metrics", "findings", "events", "accepted"):
+            for table in ("snapshots", "metrics", "usage", "usage_top", "findings", "events", "accepted"):
                 conn.execute(f"DELETE FROM {table} WHERE host = ?", (remote_id,))  # noqa: S608 (fixed names)
         conn.execute("COMMIT")
     except Exception:

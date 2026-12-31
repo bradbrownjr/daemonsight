@@ -45,6 +45,11 @@ Q_SYSTEM = ("{ vars { name version } "
             "info { os { hostname release kernel uptime } versions { core { unraid api } } cpu { brand cores threads } } "
             "metrics { cpu { percentTotal } memory { total available percentTotal swapTotal swapUsed } } }")
 
+# Query.metrics: Metrics { network: [NetworkMetrics] }, bytes counted since the start. In the API since 4.35.0 (its CHANGELOG,
+# "Add read-only network metrics API"). It takes seconds on a server with many containers, as each has an interface, so it is
+# read with the slow sources and the speed is worked out from the counters.
+Q_NETWORK = "{ metrics { network { name operstate bytesReceived bytesSent } } }"
+
 # Query.array: UnraidArray { state capacity parityCheckStatus parities disks caches boot }, each disk an ArrayDisk.
 # Query.display: InfoDisplay { hot max warning critical } (Unraid's disk temperature and usage thresholds).
 # Query.parityHistory: [ParityCheck].
@@ -120,10 +125,11 @@ SOURCES: dict[str, tuple[str, tuple[str, ...], str]] = {
     "unraid_ups": (Q_UPS, ("upsDevices",), FAST),
     "unraid_disks": (Q_DISKS, ("disks",), SLOW),
     "unraid_notifications": (Q_NOTIFICATIONS, ("notifications",), SLOW),
+    "unraid_network": (Q_NETWORK, ("metrics",), SLOW),
 }
 SLOW_SECONDS = 300
-# Sources whose failure is not a problem with the system: the Docker folders (an older Unraid has none).
-OPTIONAL = frozenset({"unraid_folders"})
+# Sources whose failure is not a problem with the system: the Docker folders and the network (an older Unraid has none).
+OPTIONAL = frozenset({"unraid_folders", "unraid_network"})
 # The statistics are sampled with a subscription, not a query, so they are not in SOURCES; the poller handles them
 # beside it. A failed sample is not a problem with the system (the other sources say that), so it is optional too.
 OPTIONAL = OPTIONAL | {STATS}
@@ -338,6 +344,16 @@ def parse_stats(sample: Sample, names: dict[str, str], now: float) -> dict:
     return {"containers": out, "sampled_at": now, "reported": len(out), "seconds": sample.seconds}
 
 
+# The server's own interfaces. The rest belong to containers, virtual machines and tunnels, whose traffic is in these too.
+_NIC = re.compile(r"(?:br|bond|eth|wlan)\d+(?:\.\d+)?")
+
+
+def parse_network(d: dict) -> dict:
+    """{"interfaces": [{"name", "up", "rx_bytes", "tx_bytes"}]}."""
+    return {"interfaces": [{"name": n["name"], "up": n.get("operstate") == "up", "rx_bytes": num(n.get("bytesReceived")), "tx_bytes": num(n.get("bytesSent"))}
+                           for n in d["metrics"]["network"] if isinstance(n, dict) and _NIC.fullmatch(str(n.get("name")))][:40]}
+
+
 FOLDERS_MAX = 200
 
 
@@ -437,7 +453,7 @@ def parse_disks(d: dict) -> dict:
 
 
 PARSERS = {"unraid_system": parse_system, "unraid_array": parse_array, "unraid_docker": parse_docker,
-           "unraid_folders": parse_folders,
+           "unraid_folders": parse_folders, "unraid_network": parse_network,
            "unraid_vms": parse_vms, "unraid_ups": parse_ups, "unraid_disks": parse_disks,
            "unraid_notifications": parse_notifications}
 

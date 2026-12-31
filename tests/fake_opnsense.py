@@ -41,6 +41,7 @@ class FakeOpnsense:
             p["tailscale"]: load("tailscale"), p["tailscale_settings"]: load("tailscale_settings"),
             p["resources"]: load("resources"), p["disk"]: load("disk"), p["temperature"]: load("temperature"),
             p["leases"]: load("leases"), p["arp"]: load("arp"),
+            p["cpu"]: [{"total": 90, "idle": 10}, {"total": 10, "idle": 90}, {"total": 20, "idle": 80}],
         }
 
     def deny_source(self, source: str) -> None:
@@ -69,6 +70,9 @@ class FakeOpnsense:
             return httpx.Response(403, json={"status": 403, "message": "Forbidden"})
         if path in self.absent or path not in self.replies:
             return httpx.Response(404, json={"errorMessage": "Endpoint not found"})
+        if path == opnsense.PATHS["cpu"]:            # server-sent events; the first is the average since the start
+            text = "".join(f"event: message\ndata: {json.dumps(e)}\n\n" for e in self.replies[path])
+            return httpx.Response(200, headers={"content-type": "text/event-stream;charset=UTF-8"}, text=text)
         return httpx.Response(200, json=copy.deepcopy(self.replies[path]))
 
     def paths(self) -> list[str]:

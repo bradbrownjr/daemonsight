@@ -325,13 +325,15 @@ file:
 ```toml
 [retention]
 metrics_hours = 48            # chart points, about one a second per host
+usage_days = 365              # averages for the Usage page, on a hub
 events_days = 0               # "Recent changes"; 0 keeps them for good
 resolved_findings_days = 0    # findings that have cleared; open ones always stay
 ```
 
 On a host the collector prunes its own rows every hour. On a hub, the hub's
 settings apply to every host, whatever each host keeps itself. Raw metric
-points add up: 48 hours is roughly 200,000 rows per host.
+points add up: 48 hours is roughly 200,000 rows per host. The Usage page's
+averages take far less: one row an hour for each figure.
 
 ### Web UI links
 
