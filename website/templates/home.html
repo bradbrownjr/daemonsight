@@ -7,6 +7,9 @@
   <p class="lede">{{ site.about }} You run it yourself, and your logs stay with you.</p>
   <p class="go"><a class="button" href="/start/">Start here</a><a class="button quiet" href="/fix/">Fix a problem now</a></p>
 </div></section>
+<section class="wide wide-shot" aria-label="The Logs page">
+  {{ picture("activity", "A day of logs from every system as two charts. Errors and warnings are few until 3 AM, and then don't stop.", true) }}
+  <p>A day of logs from three systems. At 3 AM photos.example.com stopped answering.</p></section>
 <section class="wide show" aria-label="An example">
   <div class="show-raw"><p class="log-tag">What the log says</p><pre>{{ demo.raw }}</pre></div>
   <div class="show-plain"><p class="log-tag">What DaemonSight says</p><h2>{{ demo.shown }}</h2>{{ help(demo) }}</div>
@@ -16,18 +19,30 @@
     <p>Lines that say the same thing are counted as one problem, with when it started, how often it happened and when it last did. You see what keeps going wrong, and not what scrolled past last.</p>
     <p>When you've fixed it, mark it resolved. It leaves the list and comes back if it happens again.</p>
     <p><a href="/start/first-problem/">How to fix your first problem</a></p></div>
-  <picture><source media="(max-width: 40rem)" srcset="/static/problems-phone.png"><img src="/static/problems.png" alt="The list of repeated problems in DaemonSight. The first one is open and shows what it means and what to do."></picture>
+  {{ picture("problems", "The list of repeated problems. The first one is open and shows what it means and what to do.") }}
 </section>
 <section class="wide"><h2>Fix common problems</h2>
   <ul class="cards">{% for p in fixes[:6] %}<li><a href="{{ p.url }}"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></a></li>{% endfor %}</ul>
   <p><a href="/fix/">All {{ fixes|length }} kinds of problems</a></p></section>
-<section class="wide"><h2>It also finds what isn't in a log yet</h2>
-  <dl class="facts">
-    <div><dt>What the internet can reach</dt><dd>Open ports, forwards and sites, checked against your firewall.</dd></div>
-    <div><dt>What needs an update</dt><dd>Packages and container images with known holes, and how soon to fix them.</dd></div>
-    <div><dt>Who can get in</dt><dd>SSH keys, accounts and sudo rules, and a note when one is new.</dd></div>
-    <div><dt>What was busy, and why</dt><dd>CPU, memory, disk and network for up to a year, with the programs behind each peak.</dd></div>
-  </dl></section>
+<section class="wide part"><h2>It also finds what isn't in a log yet</h2></section>
+<section class="wide two">
+  <div><h3>What to fix first</h3><p>Open ports, packages and container images with known holes, services that failed, disks that fill up. The worst come first, each with its steps and, where there is one, a date to fix it by.</p></div>
+  {{ picture("findings", "Findings of one server: a database port published on all interfaces, a container image with a known exploited hole, and more, the worst first.") }}
+</section>
+<section class="wide two">
+  <div><h3>What the internet can reach</h3><p>Every port a program listens on, checked against your firewall, with who owns it and whether anything bans repeated guesses.</p></div>
+  {{ picture("exposure", "Ports of one server, with what the firewall does with each and which fail2ban jail covers it.") }}
+</section>
+<section class="wide two">
+  <div><h3>What was busy, and why</h3><p>CPU, memory, disk and network for up to a year. Each busy time names the programs behind it, so a peak at 2 AM turns out to be the backup.</p></div>
+  <div>{{ picture("usage", "CPU, memory and network of one server over two days, with three short peaks.") }}{{ picture("busy", "The busiest times: a nightly backup and an import of orders, with how much of the CPU each used.") }}</div>
+</section>
+<section class="wide two">
+  <div><h3>What keeps coming back</h3><p>Findings over time, and the ones that return after each fix. A container that goes down six times in a month needs more than a restart.</p></div>
+  <div>{{ picture("again", "Two findings that keep coming back: a container that went down six times and a backup that failed four times.") }}{{ picture("history", "Open findings over 30 days, by severity.") }}</div>
+</section>
+<section class="wide wide-shot"><h2>All your systems on one page</h2>
+  {{ picture("hosts", "The Hosts page with a firewall, GitHub, a mail server, an Unraid server, a web server and a workstation, and the findings of each.") }}</section>
 <section class="wide"><h2>What it reads</h2>
   <table class="reads"><tbody>
     <tr><th scope="row">Debian, Ubuntu, Fedora</th><td>A small collector on the host</td></tr>

@@ -325,6 +325,21 @@ class Snapshot:
     data: dict | None
 
 
+def use_wal(conn: sqlite3.Connection, wait: float = 2.0) -> None:
+    """Turn on write-ahead logging, also when another part opens the same new file at this moment. SQLite then answers "database is
+    locked" at once, whatever the connection's timeout: "The presence of a busy handler does not guarantee that it will be invoked"
+    (https://www.sqlite.org/c3ref/busy_handler.html)."""
+    until = time.monotonic() + wait
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if (exc.sqlite_errorcode & 0xFF) != sqlite3.SQLITE_BUSY or time.monotonic() >= until:
+                raise
+        time.sleep(0.01)
+
+
 def connect_writer(path: Path, busy_ms: int = 5000) -> sqlite3.Connection:
     """`busy_ms`: how long a write waits for another writer. The services keep
     5 s, since they wait on their own event loop; a CLI command can wait longer
@@ -332,7 +347,7 @@ def connect_writer(path: Path, busy_ms: int = 5000) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    use_wal(conn)
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute(f"PRAGMA busy_timeout={int(busy_ms)}")
     migrate(conn)

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import db
 from .syslog import Line
 
 log = logging.getLogger("daemonsight.logs")
@@ -73,7 +74,7 @@ def _days(directory: Path) -> list[str]:
 def _open(path: Path, schema: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=0.25)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        db.use_wal(conn)
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.executescript(schema)
         return conn

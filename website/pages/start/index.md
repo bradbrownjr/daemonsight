@@ -10,6 +10,10 @@ DaemonSight has two parts.
 
 Unraid, OPNsense, UniFi and GitHub need no collector. The hub reads them over their own API with a key you make for it. Anything that can send syslog can send its logs to the hub.
 
+This is where it ends up: every system on one page, with what needs fixing.
+
+![The Hosts page with a firewall, GitHub, a mail server, an Unraid server, a web server and a workstation, and the findings of each.](/hosts.png)
+
 Do these in order:
 
 1. [Install the hub](/start/install-the-hub/)

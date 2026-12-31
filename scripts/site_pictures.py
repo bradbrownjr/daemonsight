@@ -1,0 +1,177 @@
+"""The pictures of the site (docs/images/site), and the month of made-up history they show. scripts/screenshots.py runs this.
+
+Each is one card of a page, taken twice: narrow enough to be read inside a page of text, and as it looks on a phone
+(NAME-phone.png). Both have twice the pixels, for sharp text. website/build.py puts them on the pages.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import zlib
+from pathlib import Path
+
+HOUR, DAY = 3600, 86400
+
+
+def _noise(*key) -> float:
+    """0 to 1, always the same for the same words."""
+    return zlib.crc32(":".join(map(str, key)).encode()) / 2**32
+
+
+def _load(host: str, at: float, base: float, swing: float) -> float:
+    return max(.5, base + swing * math.sin((at % DAY / DAY - .33) * 2 * math.pi) + base * .5 * (_noise(host, int(at)) - .5))
+
+
+def _backup(at: float) -> bool:
+    return 2 * HOUR <= at % DAY < 2 * HOUR + 2400
+
+
+def _import(at: float, now: float) -> bool:
+    return now - 21 * HOUR <= at < now - 21 * HOUR + 1800
+
+
+def seed_usage(conn, now: float) -> None:
+    from daemonsight import usage
+    now = int(now)
+    #        host          CPU, swing, memory, disks {name: (percent, more each day)}, network card, Mbit/s
+    hosts = (("web-01", 14, 8, 60, {"/": (71, .35)}, "ens3", 6), ("mail", 4, 1.5, 38, {"/": (34, .05)}, "eth0", .4),
+             ("workstation", 11, 9, 47, {"/": (42, .1)}, "enp5s0", 3), ("tower", 18, 6, 52, {}, "br0", 40), ("firewall", 9, 5, 31, {"/": (23, 0)}, "igb0", 48))
+    slots = [(600, now - (i + 1) * 600) for i in range(288)] + [(HOUR, now - (i + 1) * HOUR) for i in range(30 * 24)]
+    rows = []
+    for host, cpu, swing, mem, disks, nic, mbit in hosts:
+        for step, at in slots:
+            v = _load(host, at, cpu, swing)
+            share = (2400 / step if step > 2400 else 1) if host == "web-01" and _backup(at) else (1800 / step if step > 1800 else 1) if host == "web-01" and _import(at, now) else 0
+            v += share * (80 if _backup(at) else 76)
+            rows += [(host, "cpu.percent", step, at, v, min(99, v * 1.35 + 3), step // 60), (host, "mem.percent", step, at, m := mem + 3 * _noise(host, "m", at // HOUR), m + 1, step // 60)]
+            rows += [(host, f"disk.{d}.percent", step, at, p - grow * (now - at) / DAY, p - grow * (now - at) / DAY, step // 60) for d, (p, grow) in disks.items()]
+            net = mbit * 1e6 * (.4 + _noise(host, "n", at // 1800)) * (1 + 3 * share)
+            rows += [(host, f"net.{nic}.rx_bps", step, at, net * .4, net * .9, step // 60), (host, f"net.{nic}.tx_bps", step, at, net, net * 2.2, step // 60)]
+    conn.executemany("INSERT OR REPLACE INTO usage (host,name,step,ts,avg,high,n) VALUES (?,?,?,?,?,?,?)", rows)
+
+    gib, hours = 2**30, {}
+    for step, at in slots:
+        if step != 600:
+            continue
+        v = conn.execute("SELECT avg FROM usage WHERE host='web-01' AND name='cpu.percent' AND step=600 AND ts=?", (at,)).fetchone()[0]
+        extra = {"backup.service": ("restic", 78)} if _backup(at) else {"container app": ("import-orders (python)", 74)} if _import(at, now) else {}
+        plain = v - sum(x[1] for x in extra.values())
+        part = {"container app": ("uvicorn", plain * .45), "container db": ("postgres", plain * .3), "caddy.service": ("caddy", plain * .12), "docker.service": ("dockerd", plain * .05)}
+        mem = {"container app": .7, "container db": .9, "caddy.service": .08, "docker.service": .12, "backup.service": .5}
+        units = {}
+        for name in {**part, **extra}:
+            programs = {p: c * 24 for p, c in (part.get(name), extra.get(name)) if p} if name in part and name in extra else {(x := part.get(name) or extra[name])[0]: x[1] * 24}
+            own = int(mem[name] * gib)
+            units[name] = {"cpu": sum(programs.values()), "mem": [own * 40, 0, own * 6, own * 46], "programs": programs}
+        first = max(((u, p, c / 24) for u, x in units.items() for p, c in x["programs"].items()), key=lambda x: x[2])
+        slot = usage.short({"at": at, "part": 1, "n": 40, "s": 2400, "all": v * 24, "units": units, "high": {"at": at + 90, "cpu": min(99, v * 1.35), "top": [[*first[:2], first[2] * 1.2]]}})
+        hours.setdefault(at // HOUR * HOUR, []).append(slot)
+        conn.execute("INSERT OR REPLACE INTO usage_programs (host,step,ts,part,n,data) VALUES ('web-01',600,?,1,40,?)", (at, json.dumps(slot)))
+    for hour, got in hours.items():
+        whole = usage.short(usage.merge(got))
+        conn.execute("INSERT OR REPLACE INTO usage_programs (host,step,ts,part,n,data) VALUES ('web-01',3600,?,0,?,?)", (hour, whole["n"], json.dumps({**whole, "at": hour, "part": 0})))
+
+
+def seed_history(conn, now: float) -> None:
+    """The open findings came up over the last two months, others are fixed, and two keep coming back."""
+    from daemonsight import db
+    for f in conn.execute("SELECT id,rule,key,deadline_days FROM findings WHERE resolved_at IS NULL").fetchall():
+        ago = _noise(f["rule"], f["key"]) * (1.5 if f["deadline_days"] else 55) * DAY + 1800
+        conn.execute("UPDATE findings SET first_seen=? WHERE id=?", (now - ago, f["id"]))
+    conn.execute("UPDATE findings SET first_seen=? WHERE host='web-01' AND rule='ctr.down' AND resolved_at IS NULL", (now - 5400,))
+    conn.execute("UPDATE findings SET first_seen=? WHERE host='web-01' AND rule='svc.failed' AND resolved_at IS NULL", (now - 10 * HOUR,))
+    fixed = [("web-01", "ctr.down", "worker", "high", "Container worker is down", d, .1) for d in (3, 8, 9, 15, 22)]
+    fixed += [("web-01", "svc.failed", "backup.service", "high", "backup.service failed", d, .3) for d in (7, 14, 21)]
+    fixed += [("web-01", "cve.package", "openssl", "critical", "openssl: 2 CVEs, fixed in an update", 12, 1.2), ("web-01", "pkg.security", "security", "medium", "Security updates are pending", 19, 2),
+              ("mail", "cve.package", "postfix", "high", "postfix: 1 CVE, fixed in an update", 17, 1.5), ("mail", "sys.disk", "/", "high", "Disk / is 92% full", 25, 1),
+              ("tower", "ctr.down", "photos", "high", "Container photos is unhealthy", 11, .4), ("tower", "sys.memory", "mem", "medium", "Memory has averaged 93% for 10 minutes", 6, .2),
+              ("web-01", "expose.unexpected", "8080/tcp", "high", "Port 8080/tcp is reachable from the internet", 20, 3), ("web-01", "route.upstream_failing", "app:80", "medium", "Upstream app:80 is failing", 13, 2),
+              ("firewall", "opnsense.service_stopped", "ntpd", "medium", "Service ntpd is stopped", 23, 4)]
+    for host, rule, key, severity, title, ago, days in fixed:
+        conn.execute("INSERT INTO findings (host,rule,key,severity,title,detail,link,first_seen,last_seen,resolved_at) VALUES (?,?,?,?,?,'','/',?,?,?)",
+                     (host, rule, key, severity, title, now - ago * DAY, now - (ago - days) * DAY, now - (ago - days) * DAY))
+    for d in range(1, 30):
+        n = int(_noise("ban", d) ** 2 * 14)
+        if n:
+            db.add_event(conn, "web-01", now - d * DAY + 3 * HOUR, "ban", f"sshd banned {n} address{'es' if n != 1 else ''}", link="/fail2ban#jail-sshd")
+        if _noise("restart", d) > .72:
+            db.add_event(conn, "web-01", now - d * DAY + 5 * HOUR, "ctr_restart", "Container worker restarted", link="/services#ctr-worker")
+    db.add_event(conn, "web-01", now - 20 * DAY, "port_new", "New listener 8080/tcp", link="/exposure")
+    db.add_event(conn, "mail", now - 13 * DAY, "host_silent", "Stopped reporting", link="/")
+
+
+def seed(conn, now: float) -> None:
+    seed_usage(conn, now)
+    seed_history(conn, now)
+
+
+OPEN = "#problems details summary"
+#        name            page                      card                          open this first   at most this high, and on a phone
+PICTURES = (
+    ("hosts", "/", "#hosts", None, 900, 1100),        # a wide table: see WIDER
+    ("activity", "/logs", "#activity", None, 900, 1000),
+    ("problems", "/logs", "#problems", OPEN, 900, 1000),
+    ("lines", "/logs", "#lines", None, 560, 800),
+    ("new-sender", "/logs", "#new-senders", None, 900, 900),
+    ("findings", "/h/web-01/", "#findings", None, 760, 1000),
+    ("exposure", "/h/web-01/exposure", "#listeners", None, 900, 900),
+    ("usage", "/usage?host=web-01", "#charts", None, 900, 1000),
+    ("busy", "/usage?host=web-01", "#busy", None, 700, 900),
+    ("history", "/history", "#open", None, 900, 1000),
+    ("again", "/history", "#again", None, 900, 900),
+    ("journal", "/hosts/mail/manage", "#manage-journal", None, 900, 900),
+    ("add-host", "/hosts/new", "main form.card", None, 900, 900),
+    ("add-system", "/remotes/new", "main form.card", None, 1300, 1500),
+)
+
+WIDER = {"hosts": 1400}
+
+
+def _card(page, selector: str, path: Path, limit: int) -> None:
+    card = page.locator(selector).first
+    box = card.evaluate("e => { const r = e.getBoundingClientRect(); return {x: r.x, y: r.y + scrollY, width: r.width, height: r.height}; }")
+    if box["height"] > limit:                       # end below a whole row
+        ends = card.evaluate("e => [...e.querySelectorAll('tbody tr, .list-group-item, .card-body')].map(x => x.getBoundingClientRect().bottom - e.getBoundingClientRect().top)")
+        box["height"] = max([e for e in ends if e <= limit], default=limit)
+    page.screenshot(path=str(path), full_page=True, clip=box)
+
+
+def take(browser, base: str, out: Path, shots) -> None:
+    """`shots` is scripts/screenshots.py: its login, settling and saving."""
+    out.mkdir(parents=True, exist_ok=True)
+    sizes = (("", {"viewport": {"width": 1040, "height": 900}}), ("-phone", {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}))
+
+    def start(size):
+        ctx = browser.new_context(color_scheme="dark", reduced_motion="reduce", locale="en-US", timezone_id="UTC", device_scale_factor=2, bypass_csp=True, **size)
+        ctx.add_cookies([{"name": "theme", "value": "dark", "url": base}])
+        page = ctx.new_page()
+        shots.login(page, base)
+        return ctx, page
+
+    for tail, size in sizes:
+        ctx, page = start(size)
+        for name, url, selector, first, wide, phone in PICTURES:
+            if not tail:
+                page.set_viewport_size({"width": WIDER.get(name, 1040), "height": 900})
+            page.goto(base + url)
+            shots.settle(page)
+            if first:
+                page.locator(first).first.click()
+            page.evaluate("scrollTo(0, 0)")
+            _card(page, selector, out / f"{name}{tail}.png", phone if tail else wide)
+        page.goto(base + "/logs")                   # one problem by itself: follow its link
+        page.locator("#problems tbody a").first.click()
+        shots.settle(page)
+        _card(page, "#activity", out / f"one-problem{tail}.png", 1000 if tail else 900)
+        ctx.close()
+    for tail, size in sizes:                        # last: it adds a host
+        ctx, page = start(size)
+        page.goto(base + "/hosts/new")              # what to run on a new host; the address here is this script's own
+        page.fill("#name", "web-02" if not tail else "web-03")
+        page.locator("button[type=submit].btn-primary").click()
+        shots.settle(page)
+        page.evaluate("""([from, name]) => { const w = document.createTreeWalker(document.getElementById('install'), NodeFilter.SHOW_TEXT);
+            while (w.nextNode()) w.currentNode.data = w.currentNode.data.replaceAll(from, 'https://daemonsight.example.com').replaceAll(name, 'web-02'); }""", [base, "web-03"])
+        _card(page, "#install", out / f"commands{tail}.png", 900)
+        ctx.close()

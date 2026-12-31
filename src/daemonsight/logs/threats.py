@@ -105,7 +105,7 @@ def _open(path, now):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with closing(sqlite3.connect(path)) as conn, conn:
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
+        db.use_wal(conn)
         conn.executescript(SCHEMA)
         conn.executemany("INSERT OR IGNORE INTO feed(name,url,first_try) VALUES (?,?,?)",
                          ((key, feed.url, now) for key, feed in FEEDS.items()))

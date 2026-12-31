@@ -43,6 +43,7 @@ pre code { font: inherit; background: none; padding: 0; overflow-wrap: normal; }
 .button { background: var(--accent); color: var(--accent-ink); padding: .7rem 1.25rem; border-radius: 6px; font-weight: 600; text-decoration: none; border: 1px solid var(--accent); }
 .button:hover { filter: brightness(1.08); }
 .button.quiet { background: none; color: var(--accent); }
+.show { margin-top: 2.5rem; }
 .show > div { padding: 1.25rem clamp(1rem, 3vw, 2rem); border: 1px solid var(--line); }
 .show-raw { background: var(--raw); border-radius: 10px 10px 0 0; border-bottom: 0 !important; }
 .show-raw pre { white-space: pre-wrap; overflow-wrap: anywhere; border: 0; padding: 0; margin: 0; color: var(--raw-ink); }
@@ -52,8 +53,15 @@ pre code { font: inherit; background: none; padding: 0; overflow-wrap: normal; }
 .log-tag { display: block; font-size: .85rem; color: var(--soft); margin: 0 0 .35rem; }
 .two { display: grid; gap: 1.5rem 2.5rem; align-items: center; margin-top: 3rem; }
 .two h2 { margin-top: 0; }
-.two img { border: 1px solid var(--line); border-radius: 8px; }
-@media (min-width: 56rem) { .two { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
+.two h3 { font-size: 1.25rem; margin: 0 0 .5rem; }
+.two + .two { margin-top: 3.5rem; }
+.part { margin-top: 4.5rem; }
+.part + .two { margin-top: 1.5rem; }
+.wide-shot p { color: var(--soft); }
+.shot { display: block; margin: 0 0 1.25rem; }
+.shot img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+.shot:hover img { border-color: var(--accent); }
+@media (min-width: 56rem) { .two { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
 .facts { display: grid; gap: 1.25rem 2.5rem; margin: 0; }
 @media (min-width: 44rem) { .facts { grid-template-columns: 1fr 1fr; } }
 .facts dt { font-weight: 650; }
@@ -76,7 +84,6 @@ th, td { text-align: left; vertical-align: top; padding: .6rem 1rem .6rem 0; bor
 .side-small summary { cursor: pointer; padding: .6rem 0; }
 .side-small a { padding-block: .55rem !important; }
 @media (min-width: 60rem) { .doc { grid-template-columns: 15rem minmax(0, 1fr); } .side { display: block; } .side-small { display: none; } }
-.doc main img { border: 1px solid var(--line); border-radius: 8px; }
 .admonition { border-left: 3px solid var(--accent); padding: .1rem 0 .1rem 1rem; margin-bottom: 1rem; }
 .admonition p { margin: 0; }
 .admonition-title { display: none; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the README screenshots (docs/images/*.png) from sample data.
+"""Make the README screenshots (docs/images/*.png) and the site's (docs/images/site) from sample data.
 
     python scripts/screenshots.py [--out docs/images]
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime as dt
+import os
 import socket
 import sys
 import tempfile
@@ -31,6 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+from scripts import site_pictures  # noqa: E402
 
 # 2026-11-24 12:00:00 UTC, a Tuesday. Every "ago" on the pages counts back from here.
 NOW = dt.datetime(2026, 11, 24, 12, 0, 0, tzinfo=dt.timezone.utc).timestamp()
@@ -42,6 +45,8 @@ def freeze_clock() -> None:
     """time.time() and date.today() answer the same instant for the whole run. Monotonic clocks stay real, so
     timeouts and the event loop work as usual."""
     time.time = lambda: NOW  # type: ignore[assignment]
+    os.environ["TZ"] = "UTC"            # days start at the same moment on every machine
+    time.tzset()
 
     class FrozenDate(dt.date):
         @classmethod
@@ -84,8 +89,8 @@ def put_host(conn, hub, host, address, snaps, *, metrics=None, events=(), versio
         db.add_event(conn, host, NOW - ago, kind, title, severity=sev, detail=detail, link=link)
     stored = db.get_snapshots(conn, host)
     db.reconcile_findings(conn, host, NOW - 20, findings.evaluate(stored, cfg, {"mem_avg": None, "eph": (32768, 60999)}))
-    if role:  # the hub reads the role from the host's uploaded settings
-        db.put_snapshot(conn, host, "settings", NOW - 20, True, None, {"role": role, "exposure": {"expected_public": list(exposure)}})
+    if role or exposure:  # the hub reads these from the host's uploaded settings
+        db.put_snapshot(conn, host, "settings", NOW - 20, True, None, {"role": cfg.role, "exposure": {"expected_public": list(exposure)}})
 
 
 def series(base, wobble, n=48, step=300):
@@ -480,6 +485,7 @@ def build_hub(workdir: Path):
     seed_collectors(conn)
     net = seed_remotes(conn, cfg, workdir)
     logs = seed_logs(cfg, conn)
+    site_pictures.seed(conn, NOW)
     conn.close()
     webapp.full_version = lambda: "0.1.0"
     app = webapp.create_app(cfg, remote_net=net)
@@ -565,8 +571,6 @@ def take(base: str, out: Path) -> None:
         shoot(page, base + "/h/web-01/images", out / "collector-images.png", limit=960)
         shoot(page, base + "/h/github/alerts", out / "github-alerts.png", limit=960)
         shoot(page, base + "/logs", out / "logs.png", limit=960)
-        page.locator("#problems details summary").first.click()          # for the site (website/)
-        page.locator("#problems").screenshot(path=str(out / "problems.png"))
         ctx.close()
 
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, **opts)
@@ -581,13 +585,10 @@ def take(base: str, out: Path) -> None:
         page.goto(base + "/h/web-01/images")
         settle(page)
         page.screenshot(path=str(out / "collector-images-phone.png"), full_page=True)
-        page.goto(base + "/logs")
-        settle(page)
-        page.locator("#problems details summary").first.click()
-        page.locator("#problems").screenshot(path=str(out / "problems-phone.png"))
         ctx.close()
+        site_pictures.take(browser, base, out / "site", sys.modules[__name__])
         browser.close()
-    for f in sorted(out.glob("*.png")):
+    for f in sorted(out.rglob("*.png")):
         optimise(f)
 
 
