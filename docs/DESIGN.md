@@ -3992,6 +3992,13 @@ Nothing is written from memory, and an entry names the site, address, port or un
   the exact words before anything is sent. The hub itself sends nothing.
 - On one network's logs, 15 entries covered 99.9% of 3,903 problem lines.
 
+**Marked as resolved.** A problem on the Logs page can be taken off the list until it happens again (`log_resolved`, schema version 17).
+What is stored is the time of the newest line about it, and a line with a later time brings it back, marked Back and above the rest.
+One line is enough for that, where a new problem needs two to be listed. The comparison is between two times of the same sender, so a
+sender whose clock is behind can't hide a new line. The lines of the last minute are counted before the mark is set, or they would
+bring the problem back at once. `counts.scan` has a lock for that reason: two passes would count the same lines twice. The lines
+themselves stay in the log and in the charts.
+
 **Findings** (`guidance.py`). The rules on a host send no steps, so they are looked up by rule when a finding is shown. That also
 works for a host with an older version. A finding with steps of its own keeps them. A test reads the source for every rule and fails
 when one has no steps and no command. The History page shows the same steps.

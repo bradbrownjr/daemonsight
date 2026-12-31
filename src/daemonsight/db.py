@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS usage_top (
     n    INTEGER NOT NULL,
     PRIMARY KEY (host, step, ts, name)
 ) WITHOUT ROWID;
+
+-- Log problems somebody marked as resolved, by the id logs/counts.py gives them. `newest` is the time of the newest line about it
+-- that was known then: a later one brings it back. Kept here because counts.db can be deleted and made again.
+CREATE TABLE IF NOT EXISTS log_resolved (
+    id        TEXT PRIMARY KEY,
+    newest    REAL NOT NULL,
+    marked_at REAL NOT NULL,
+    marked_by TEXT NOT NULL,
+    title     TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS findings (
     id          INTEGER PRIMARY KEY,
@@ -376,6 +386,7 @@ def migrate(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE notify_channels ADD COLUMN host_use INTEGER NOT NULL DEFAULT 0")
         # Version 14 databases have no access_seen or key_names (the script above created them, schema 15).
         # Version 15 databases have no usage or usage_top (the script above created them, schema 16).
+        # Version 16 databases have no log_resolved (the script above created it, schema 17).
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 

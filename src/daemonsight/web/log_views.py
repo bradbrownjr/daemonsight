@@ -226,6 +226,7 @@ class Ask:
         self.view, self.win = _span(q.get("view"), now), _span(q.get("win"), now)
         if self.at is not None:
             self.view, self.win = (int(self.at) - 3600, int(self.at) + 3600), None
+        self.resolved = {r["id"]: dict(r) for r in conn.execute("SELECT id,newest,marked_at FROM log_resolved")}
         pick = self._pick(cfg, q)
         self.pick = {k: v for k, v in pick.items() if k in ("p", "port", "dev", "name", "app", "src")}
         self.chosen = pick.get("chosen")            # the problem, as it was counted

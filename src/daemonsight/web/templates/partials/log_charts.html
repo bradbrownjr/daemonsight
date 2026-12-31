@@ -5,6 +5,8 @@
   <div class="text-secondary small">Source: <a href="{{ h.url }}" target="_blank" rel="noopener noreferrer">{{ h.source }}</a></div>
   {% else %}<p class="mb-1">There is no guidance for this message yet.</p>{% if h.search %}<div>Search the web for <a href="{{ h.search.url }}" target="_blank" rel="noopener noreferrer">{{ h.search.words }}</a></div>
   <div class="text-secondary small">Opens DuckDuckGo with exactly these words. Names of your systems, devices and accounts, and all addresses, are left out.</div>{% endif %}{% endif %}{% endmacro %}
+{% macro mark(m) %}<form method="post" action="/logs/resolved" class="m-0 ds-noprint"><input type="hidden" name="p" value="{{ m.id }}"><input type="hidden" name="back" value="{{ m.back }}"><button class="btn btn-sm text-nowrap" type="submit" name="action" value="{{ 'undo' if m.state == 'resolved' else 'resolve' }}">{{ 'Undo' if m.state == 'resolved' else 'Mark resolved' }}</button></form>{% endmacro %}
+{% macro marked(m) %}{% if m.state != 'open' %}Marked resolved <time datetime="{{ m.at }}" data-ds-clock>{{ m.text }}</time>{{ ', and it happened again' if m.state == 'back' else '. It has not happened since.' }}{% endif %}{% endmacro %}
 <div id="log-charts"{% if g.live or g.waiting %} hx-get="{{ g.self }}" hx-trigger="every {{ g.every }}s" hx-swap="outerHTML"{% endif %}>
 <section class="card mb-4" id="activity" aria-labelledby="activity-title">
   <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="activity-title">Activity{{ info_button("activity-info", "How to use the charts") }}</h2>
@@ -54,28 +56,30 @@
 
 {% if g.help %}
 <section class="card mb-4" id="means" aria-labelledby="means-title">
-  <div class="card-header"><h2 class="card-title" id="means-title">What it means</h2></div>
-  <div class="card-body">{{ help(g.help) }}</div>
+  <div class="card-header"><h2 class="card-title" id="means-title">What it means</h2>{% if g.mark %}<div class="card-actions">{{ mark(g.mark) }}</div>{% endif %}</div>
+  <div class="card-body">{% if g.mark and g.mark.state != 'open' %}<p><strong>{{ marked(g.mark) }}{{ '.' if g.mark.state == 'back' }}</strong></p>{% endif %}{{ help(g.help) }}</div>
 </section>
 {% endif %}
 
-{% if not g.waiting and g.show_problems and (g.problems or g.once) %}
+{% if not g.waiting and g.show_problems and (g.problems or g.once or g.resolved or g.only_resolved) %}
 <section class="card mb-4" id="problems" aria-labelledby="problems-title">
-  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="problems-title">Repeated problems{{ info_button("problems-info", "How problems are counted") }}</h2>
-    {{ info_panel("problems-info", "How problems are counted", "Errors and warnings that say the same thing count as one problem. Numbers and addresses on the internet are left out when they are compared, addresses on your own network are not. Choose a problem to see when it happened, which addresses are in it and its lines. New means it was not seen before the time shown.") }}</div>
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="problems-title">{{ "Resolved problems" if g.only_resolved else "Repeated problems" }}{{ info_button("problems-info", "How problems are counted") }}</h2>
+    {{ info_panel("problems-info", "How problems are counted", "Errors and warnings that say the same thing count as one problem. Numbers and addresses on the internet are left out when they are compared, addresses on your own network are not. Choose a problem to see when it happened, which addresses are in it and its lines. New means it was not seen before the time shown. Mark resolved takes a problem off this list until a new line about it arrives. Its lines stay in the log and in the charts.") }}</div>
   {% if g.problems %}
   <div class="table-responsive"><table class="table table-vcenter card-table ds-problems">
-    <thead><tr><th>Problem</th><th>When</th><th class="text-end">Lines</th><th>Last</th></tr></thead>
+    <thead><tr><th>Problem</th><th>When</th><th class="text-end">Lines</th><th>Last</th><th class="ds-noprint"><span class="visually-hidden">Resolved</span></th></tr></thead>
     <tbody>{% for x in g.problems %}<tr>
-      <td data-label="Problem"><a href="{{ x.url }}">{{ x.text }}</a>{% if x.new %} <span class="badge bg-azure-lt">New</span>{% endif %}<div class="text-secondary small">{{ x.who }}{% if x.app %} · {{ x.app }}{% endif %}{% if x.detail %} · {{ x.detail }}{% endif %}</div>
+      <td data-label="Problem"><a href="{{ x.url }}">{{ x.text }}</a>{% if x.mark.state == "back" %} <span class="badge bg-orange-lt">Back</span>{% elif x.new %} <span class="badge bg-azure-lt">New</span>{% endif %}<div class="text-secondary small">{{ x.who }}{% if x.app %} · {{ x.app }}{% endif %}{% if x.detail %} · {{ x.detail }}{% endif %}</div>{% if x.mark.state != "open" %}<div class="small">{{ marked(x.mark) }}</div>{% endif %}
         <details class="ds-howto ds-hold mt-1"><summary class="subheader ds-howto-sum">What it means</summary><div class="mt-1">{{ help(x.help) }}</div></details></td>
       <td data-label="When"><svg class="ds-minibars" height="24" aria-hidden="true">{% for b in x.bars %}<rect class="ds-bar-bad" x="{{ b.x }}" width="{{ b.w }}" y="{{ b.y }}" height="{{ b.h }}"/>{% endfor %}<line x1="0" x2="100%" y1="23.5" y2="23.5" class="ds-chart-base"/></svg></td>
       <td class="text-end" data-label="Lines">{{ x.n }}</td>
-      <td data-label="Last" class="text-nowrap"><time datetime="{{ x.last }}" data-ds-clock>{{ x.ago }}</time></td></tr>{% endfor %}</tbody>
+      <td data-label="Last" class="text-nowrap"><time datetime="{{ x.last }}" data-ds-clock>{{ x.ago }}</time></td>
+      <td class="ds-noprint">{{ mark(x.mark) }}</td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
-  {% if g.more or g.once or g.cut %}<div class="card-footer d-flex flex-wrap align-items-center gap-2 text-secondary small">
-    <span>{% if g.cut %}The {{ g.problems|length }} most frequent of {{ g.total }}. {% endif %}{% if g.once %}{{ g.once }} other{{ 's' if g.once != 1 }} {{ 'were' if g.once != 1 else 'was' }} logged once.{% endif %}</span>{% if g.more %}<a class="btn btn-sm ms-auto" href="{{ g.more }}">Show all {{ g.total }}</a>{% endif %}</div>{% endif %}
+  {% if not g.problems and not g.once %}<div class="card-body text-secondary">{{ "None in this time." if g.only_resolved else "No open problems." }}</div>{% endif %}
+  {% if g.more or g.once or g.cut or g.resolved or g.only_resolved %}<div class="card-footer d-flex flex-wrap align-items-center gap-2 text-secondary small">
+    <span>{% if g.cut %}The {{ g.problems|length }} most frequent of {{ g.total }}. {% endif %}{% if g.once %}{{ g.once }} other{{ 's' if g.once != 1 }} {{ 'were' if g.once != 1 else 'was' }} logged once.{% endif %}{% if g.resolved and not g.only_resolved %} {{ g.resolved.n }} marked resolved.{% endif %}</span>{% if g.only_resolved %}<a class="btn btn-sm ms-auto" href="{{ g.unresolved }}">Back to the open ones</a>{% elif g.resolved %}<a class="btn btn-sm ms-auto" href="{{ g.resolved.url }}">Show resolved</a>{% endif %}{% if g.more %}<a class="btn btn-sm{{ ' ms-auto' if not g.resolved }}" href="{{ g.more }}">Show all {{ g.total }}</a>{% endif %}</div>{% endif %}
 </section>
 {% endif %}
 
