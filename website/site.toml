@@ -19,6 +19,10 @@ title = "Connect your systems"
 pages = ["/connect/", "/connect/linux/", "/connect/unraid/", "/connect/opnsense/", "/connect/unifi/", "/connect/github/", "/connect/syslog/"]
 
 [[nav]]
+title = "Reference"
+pages = ["/reference/data/", "/reference/settings/", "/reference/words/"]
+
+[[nav]]
 title = "Fix common problems"
 pages = ["/fix/"]
 fixes = true

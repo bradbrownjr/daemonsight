@@ -4132,6 +4132,10 @@ other notes in `docs/` are not part of it. `website/build.py` writes plain HTML 
   app explains something that no page has, or when a guide names a button that
   isn't on the screen. The privileges on the OPNsense page come from
   `remote/store.py`, the list the form shows.
+- **Reference.** `website/reference.py` makes the tables. Settings, their help and all
+  defaults come from the app. What a host sends, whom the hub asks and the options of
+  the config file are described there, and a test fails when the code has a source, a
+  host name or an option that isn't listed.
 - **Pictures.** `scripts/site_pictures.py` photographs one card at a time from the
   sample hub, for a wide page and for a phone, with twice the pixels. It also makes
   up the month of usage and findings they show. The Screenshots workflow retakes

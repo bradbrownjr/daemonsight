@@ -9,6 +9,9 @@ on:
     paths:
       - "website/**"
       - "src/daemonsight/guidance.py"
+      - "src/daemonsight/settings.py"
+      - "src/daemonsight/config.py"
+      - "src/daemonsight/remote/store.py"
       - "src/daemonsight/logs/**"
       - "docs/images/**"
       - "assets/**"

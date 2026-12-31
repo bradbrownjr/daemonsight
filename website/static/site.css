@@ -115,4 +115,10 @@ th, td { text-align: left; vertical-align: top; padding: .6rem 1rem .6rem 0; bor
 .cards span { color: var(--soft); font-size: .95rem; }
 .lost { padding-block: 5rem; }
 .doc td, .doc th { overflow-wrap: break-word; }
+@media (min-width: 36rem) { .doc .defaults th:nth-child(2) { width: 7rem; } }
+.doc td code { white-space: nowrap; font-size: .82em; }
+@media (max-width: 36rem) { .doc .defaults td:nth-child(2)::before { content: "Default: "; color: var(--soft); } }
+.doc dt { font-weight: 650; margin-top: 1rem; }
+.doc dd { margin: .15rem 0 0; }
+.doc dd p { margin: 0; }
 @media (max-width: 36rem) { .doc main tr { display: block; padding: .6rem 0; border-bottom: 1px solid var(--line); } .doc main td { display: block; padding: 0; border: 0; } .doc main thead { display: none; } .doc main td:first-child { font-weight: 650; } }

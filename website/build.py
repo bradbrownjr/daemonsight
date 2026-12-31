@@ -24,6 +24,7 @@ ROOT = HERE.parent
 sys.path[:0] = [str(HERE), str(ROOT / "src")]
 
 import markdown  # noqa: E402
+import reference  # noqa: E402
 from fixes import PAGES, Finding, Line  # noqa: E402
 from jinja2 import Environment, FileSystemLoader, StrictUndefined  # noqa: E402
 from markupsafe import Markup  # noqa: E402
@@ -105,8 +106,12 @@ def read_page(path: Path) -> dict:
     head, _, body = path.read_text().removeprefix("---\n").partition("\n---\n")
     meta = dict(line.split(": ", 1) for line in head.splitlines())
     where = path.relative_to(HERE / "pages").with_suffix("").as_posix().removesuffix("index").strip("/")
-    md = markdown.Markdown(extensions=["fenced_code", "toc", "admonition", "tables", "sane_lists"], output_format="html")
+    md = markdown.Markdown(extensions=["fenced_code", "toc", "admonition", "tables", "sane_lists", "def_list"], output_format="html")
     body = body.replace("[[privileges]]", privileges())
+    for name, table in reference.tables().items():
+        body = body.replace(f"\n[[{name}]]\n", f"\n{table}\n")
+    if "\n[[" in body:
+        raise SystemExit(f"{path.name}: a table that doesn't exist")
     return {"url": f"/{where}/", "title": meta["title"], "short": meta.get("short", meta["title"]), "summary": meta["summary"],
             "body": Markup(_PICTURE.sub(lambda m: picture(m[2], html.unescape(m[1])), md.convert(body))), "kind": "guide"}
 

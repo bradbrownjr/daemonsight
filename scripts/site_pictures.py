@@ -126,6 +126,8 @@ PICTURES = (
     ("new-sender", "/logs", "#new-senders", None, 900, 900),
     ("findings", "/h/web-01/", "#findings", None, 760, 1000),
     ("exposure", "/h/web-01/exposure", "#listeners", None, 900, 900),
+    ("source", "/h/web-01/exposure", "#src-l-1", "[popovertarget=src-l-1]", 1100, 1300),
+    ("settings", "/settings/general", "#retention", None, 900, 1100),
     ("usage", "/usage?host=web-01", "#charts", None, 900, 1000),
     ("busy", "/usage?host=web-01", "#busy", None, 700, 900),
     ("history", "/history", "#open", None, 900, 1000),

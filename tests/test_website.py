@@ -5,6 +5,7 @@ import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -12,8 +13,10 @@ pytest.importorskip("markdown", reason="pip install -e '.[site]'")
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "website"
 
-from daemonsight import guidance  # noqa: E402
+from daemonsight import guidance, home, hub, outside, settings, shodan  # noqa: E402
+from daemonsight.cve import feeds  # noqa: E402
 from daemonsight.logs import guide  # noqa: E402
+from daemonsight.remote import release  # noqa: E402
 
 
 def load(name):
@@ -28,6 +31,7 @@ def load(name):
 
 
 fixes = load("fixes")
+reference = load("reference")
 build = load("build")
 
 
@@ -122,10 +126,31 @@ def test_the_pages_have_the_words_of_the_app(site):
 def test_the_labels_in_the_guides_are_the_ones_on_the_screen():
     screens = "\n".join(p.read_text() for p in (ROOT / "src/daemonsight/web").rglob("*") if p.suffix in (".html", ".py"))
     elsewhere = {"Add Container", "Template", "Apply", "OPNsense:", "Unraid:", "Anything else:", "The hub", "A collector", "+", "Email:",
-                 "Using the most now"}                     # the screen puts this one together from two parts
+                 "Measurements, findings and changes", "Log lines", "Keys, tokens and webhook addresses", "A web search",
+                 "Using the most now", "Reset to default"}                     # the screen puts these together from two parts
     for f in (SITE / "pages").rglob("*.md"):
         for label in re.findall(r"\*\*(.+?)\*\*", f.read_text()):
             assert label in elsewhere or label.rstrip(":") in screens, f"{f.name}: {label}"
+
+
+def test_the_reference_has_every_setting_and_option():
+    listed = [k for rows in (reference.HOST, reference.HUB, reference.BOTH) for k, _ in rows]
+    assert len(listed) == len(set(listed)) and not set(listed) & set(settings.BY_KEY)
+    assert set(listed) | set(settings.BY_KEY) | reference.NOT_OPTIONS == reference.all_keys()
+    assert set(reference.HELP) <= set(settings.BY_KEY)
+    assert {f.group for f in settings.FIELDS} == {g for _id, _title, groups in settings.TABS for g in groups}
+
+
+def test_the_reference_says_everything_a_host_sends():
+    assert set(reference.SENT) == set(hub.SOURCES) | {"inventory", "docker_images", "journal"}
+
+
+def test_the_reference_names_every_address_the_hub_asks():
+    """Each host name the code holds in a `...HOST`, a feed or an address of its own."""
+    known = {h for f in feeds.FEEDS.values() for h in f.hosts} | {urlsplit(u).hostname for u in (release.URL, *(u for _name, u in home.RESOLVERS), shodan.API, outside.URL)}
+    for p in (ROOT / "src/daemonsight").rglob("*.py"):
+        known |= set(re.findall(r'^[A-Z_]*HOST = "([a-z0-9.-]+)"', p.read_text(), re.M))
+    assert known == {h for _who, hosts, _when, _what in reference.ASKS for h in hosts}
 
 
 def test_nothing_private_is_in_the_site(site):
