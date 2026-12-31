@@ -59,7 +59,7 @@ def _open(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     conn = sqlite3.connect(path, timeout=5)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        db.use_wal(conn)
         conn.executescript(SCHEMA)
     except BaseException:
         conn.close()

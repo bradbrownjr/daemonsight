@@ -22,6 +22,7 @@ from http import HTTPStatus
 from ipaddress import ip_address
 from pathlib import Path
 
+from .. import db
 from ..config import Config
 from . import explain, store, syslog, traffic
 
@@ -180,7 +181,7 @@ def _open(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     conn = sqlite3.connect(path, timeout=5)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        db.use_wal(conn)
         conn.execute("PRAGMA synchronous=NORMAL")
         if conn.execute("PRAGMA user_version").fetchone()[0] != VERSION:
             with conn:
