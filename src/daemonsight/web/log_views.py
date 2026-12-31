@@ -10,7 +10,8 @@ from contextlib import closing
 from dataclasses import replace
 from urllib.parse import urlencode
 
-from .. import access, db, hub
+from .. import access, db, hub, settings
+from ..ai import ask as ai_ask
 from ..config import Config
 from ..logs import counts, explain, guide, journal, senders, store, threats, traffic
 from ..remote import devices
@@ -227,6 +228,8 @@ class Ask:
         if self.at is not None:
             self.view, self.win = (int(self.at) - 3600, int(self.at) + 3600), None
         self.resolved = {r["id"]: dict(r) for r in conn.execute("SELECT id,newest,marked_at FROM log_resolved")}
+        self.ai = settings.effective(cfg, conn).ai.provider != "off"
+        self.answered = ai_ask.answered(conn) if self.ai else {}
         pick = self._pick(cfg, q)
         self.pick = {k: v for k, v in pick.items() if k in ("p", "port", "dev", "name", "app", "src")}
         self.chosen = pick.get("chosen")            # the problem, as it was counted

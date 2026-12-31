@@ -8,10 +8,11 @@ A backup is one .tar.gz, readable by its owner only, holding:
   remotes/<name>.key   the API key of each system the hub reads (a hub only); <name>.reader-token the Docker reader's token; <name>.crowdsec-key a CrowdSec bouncer key
   shodan.key   the Shodan API key for the outside view, when one is saved (a hub only)
   notify/<id>.secret   an alert channel's webhook URL, token or password (a hub only)
+  ai/<provider>.key   the API key of an AI provider, when one is saved (a hub only)
   manifest.json  version, schema, host and what's inside
 
 The password file holds an Argon2 hash, but the session secret, an upload
-token, the API keys of remote systems and the Shodan API key are live
+token, the API keys of remote systems, of Shodan and of an AI provider are live
 credentials. Store backups like the server itself.
 
 A restore refuses while the collector or hub holds the database (see
@@ -36,6 +37,7 @@ from pathlib import Path
 import re
 
 from . import db, full_version
+from .ai import keys as ai_keys
 from .config import Config
 from .notify import channels as notify_channels
 from .remote import store as remote_store
@@ -77,7 +79,7 @@ def _files(cfg: Config, config_file: Path) -> dict[str, Path]:
     return {"config.toml": config_file, "password": Path(cfg.web.password_file),
             "secret": Path(cfg.web.secret_file), "hub.token": Path(cfg.upload.token_file),
             "shodan.key": cfg.shodan_key_path, **remote_store.key_files(cfg.data_dir),
-            **notify_channels.key_files(cfg.data_dir)}
+            **notify_channels.key_files(cfg.data_dir), **ai_keys.key_files(cfg.data_dir)}
 
 
 def create(cfg: Config, config_file: Path, dest_dir: Path | None = None, now: float | None = None) -> Path:
@@ -168,7 +170,7 @@ ALLOWED = {"state.db", "manifest.json", "config.toml", "password", "secret", "hu
 
 
 def _allowed(name: str) -> bool:
-    return name in ALLOWED or remote_store.KEY_FILE_RE.match(name) is not None or notify_channels.SECRET_FILE_RE.match(name) is not None
+    return name in ALLOWED or remote_store.KEY_FILE_RE.match(name) is not None or notify_channels.SECRET_FILE_RE.match(name) is not None or ai_keys.KEY_FILE_RE.match(name) is not None
 
 
 def _read(archive: Path) -> tuple[dict, dict[str, bytes] | None, tarfile.TarFile]:
@@ -229,13 +231,13 @@ def restore(cfg: Config, archive: Path, config_file: Path, db_only: bool = False
         if not db_only:
             wanted = {**_files(cfg, config_file),
                       **{n: path for n in members
-                         if (path := remote_store.member_path(cfg.data_dir, n) or notify_channels.member_path(cfg.data_dir, n)) is not None}}
+                         if (path := remote_store.member_path(cfg.data_dir, n) or notify_channels.member_path(cfg.data_dir, n) or ai_keys.member_path(cfg.data_dir, n)) is not None}}
             for name, path in wanted.items():
                 if name in members:
                     data = tar.extractfile(members[name]).read()
                     tmp = path.with_name(path.name + ".restoring")
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    if name.startswith(("remotes/", "notify/")):
+                    if name.startswith(("remotes/", "notify/", "ai/")):
                         os.chmod(path.parent, 0o700)
                     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                     with os.fdopen(fd, "wb") as fh:

@@ -1,0 +1,29 @@
+{# The newest answer about one thing. While it is waited for, the page asks for this part every two seconds. #}
+{% set a = s.answer %}
+<div id="answer"{% if a and a.waiting %} hx-get="/ask/answer?{{ s.ids|urlencode }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+{% if a %}
+<section class="card mb-4" aria-labelledby="answer-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-2" id="answer-title">AI answer {% if not a.waiting and not a.error %}<span class="badge bg-yellow-lt">Not checked</span>{% endif %}</h2>
+    <div class="card-actions text-secondary small">{{ a.name }}, {{ a.model }}</div></div>
+  <div class="card-body">
+    {% if a.waiting %}
+    <p class="mb-0" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Waiting for {{ a.name }}, {{ a.seconds }} seconds so far. {{ 'A local model can take a few minutes.' if a.provider == 'ollama' else 'This usually takes less than a minute.' }} You can leave this page.</p>
+    {% elif a.error %}
+    <p class="mb-0"><strong>No answer.</strong> {{ a.error }}</p>
+    {% else %}
+    <p>{{ a.answer.meaning }}</p>
+    {% if a.answer.steps %}<div class="fw-bold">What to do</div><ol class="ds-entry-list">{% for x in a.answer.steps %}<li>{{ x }}</li>{% endfor %}</ol>{% endif %}
+    {% if a.answer.unsure %}<div class="fw-bold mt-2">What it isn't sure of</div><p class="mb-1">{{ a.answer.unsure }}</p>{% endif %}
+    {% if a.read %}<div class="fw-bold mt-2">Check it in the documentation</div><ul class="ds-entry-list mb-1">{% for r in a.read %}<li><a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{{ r.text }}</a></li>{% endfor %}</ul>
+    <div class="text-secondary small">Each opens a DuckDuckGo search for exactly these words. The AI named them, so one may not exist.</div>{% endif %}
+    <p class="mt-3 mb-0 text-secondary">An AI can be wrong and sound certain. Look up a command before you run it, above all one that deletes or changes something.</p>
+    {% endif %}
+  </div>
+  {% if not a.waiting %}<div class="card-footer d-flex flex-wrap align-items-center gap-2 text-secondary small">
+    <span>Asked by {{ a.asked_by }}, <time datetime="{{ a.iso }}" data-ds-clock>{{ a.when }}</time>{% if a.tokens_in %} · {{ '{:,}'.format(a.tokens_in) }} tokens in, {{ '{:,}'.format(a.tokens_out or 0) }} out{% endif %}</span>
+    <form method="post" action="/ask" class="m-0 ms-auto ds-noprint">{% for k, x in s.ids.items() %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}<button class="btn btn-sm" type="submit" name="action" value="forget">Delete</button></form>
+  </div>
+  <details class="card-body border-top"><summary>What was sent</summary><pre class="ds-ask-text mt-2 mb-0">{{ a.question }}</pre></details>{% endif %}
+</section>
+{% endif %}
+</div>

@@ -833,7 +833,7 @@ def test_an_older_database_gets_the_new_column_and_tables(tmp_path):
     cols = {r[1] for r in conn.execute("PRAGMA table_info(findings)")}
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "deadline_days" in cols and {"notify_channels", "notify_seen", "notify_events"} <= tables
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 18
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 19
     assert conn.execute("SELECT deadline_days FROM findings").fetchone()[0] is None
     conn.close()
 

@@ -39,6 +39,7 @@ ASKS = (
     ("DaemonSight's own repository", ("raw.githubusercontent.com",), "Weekly", "Nothing about you. It fetches the table that turns a hole into a date"),
     ("HaGeZi and Sigma", ("raw.githubusercontent.com",), "While logs are on", "Nothing about you. The lists of bad names come to the hub, and it compares there"),
     ("Cloudflare, or Google", ("cloudflare-dns.com", "dns.google"), "Every ten minutes, if you entered a name as your home address", "That name"),
+    ("Claude, OpenAI or Gemini", ("api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"), "Off until you turn it on, then each time you choose Send", "The question you saw, and your key"),
     ("Shodan", ("internetdb.shodan.io", "api.shodan.io"), "Off until you turn it on", "The public addresses of your systems, and your key if you use one"),
 )
 

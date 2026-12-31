@@ -1,0 +1,21 @@
+{# Below an AI provider's model: its key box (not for Ollama) and the Test button. The box belongs to the group's form, so Save stores the
+   key too; Test and Remove post the same form to /settings/ai-key. The key is never put back into the page. #}
+{% set p = it.key[3:-6] %}{% set saved = v.ai_keys.get(p) %}{% set guide = v.guides.get(p) %}
+<div class="ds-subpanel mt-2 mb-2" id="ai-key-{{ p }}">
+  {% if p in v.ai_keys %}
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><span class="fw-bold">API key</span>
+    {% if saved %}<span class="badge bg-green-lt">A key is saved</span>{% else %}<span class="badge bg-secondary-lt">No key saved</span>{% endif %}</div>
+  <label class="visually-hidden" for="ai-key-{{ p }}-new">{{ 'New API key' if saved else 'API key' }}</label>
+  <div class="d-flex flex-wrap gap-2">
+    <div class="input-group ds-key-input">
+      <input type="password" class="form-control" id="ai-key-{{ p }}-new" name="ai_key_{{ p }}" autocomplete="new-password" maxlength="400" spellcheck="false" placeholder="{{ 'Paste a new key to replace it' if saved else 'Paste your API key' }}">
+      <button type="submit" class="btn" formaction="/settings/ai-key" name="action" value="test-{{ p }}" formnovalidate>Test</button>
+    </div>
+    {% if saved %}<button type="submit" class="btn btn-outline-danger" formaction="/settings/ai-key" name="action" value="remove-{{ p }}" formnovalidate>Remove key</button>{% endif %}
+  </div>
+  <div class="form-hint mt-1">Saved to a file only the hub can read, and never shown again.</div>
+  {% if guide %}<details class="mt-2"><summary>{{ guide.title }}</summary>
+    <ol class="ps-3 mt-2 mb-2">{% for step in guide.steps %}<li class="mb-1">{{ step }}</li>{% endfor %}</ol>
+    {% for text, href in guide.links %}<a href="{{ href }}" class="me-3 d-inline-block" target="_blank" rel="noopener noreferrer">{{ text }}</a>{% endfor %}</details>{% endif %}
+  {% else %}<button type="submit" class="btn" formaction="/settings/ai-key" name="action" value="test-{{ p }}" formnovalidate>Test Ollama</button>{% endif %}
+</div>

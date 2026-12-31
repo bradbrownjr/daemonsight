@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "website"
 
 from daemonsight import guidance, home, hub, outside, settings, shodan  # noqa: E402
+from daemonsight.ai import providers  # noqa: E402
 from daemonsight.cve import feeds  # noqa: E402
 from daemonsight.logs import guide  # noqa: E402
 from daemonsight.remote import release  # noqa: E402
@@ -124,9 +125,9 @@ def test_the_pages_have_the_words_of_the_app(site):
 
 
 def test_the_labels_in_the_guides_are_the_ones_on_the_screen():
-    screens = "\n".join(p.read_text() for p in (ROOT / "src/daemonsight/web").rglob("*") if p.suffix in (".html", ".py"))
+    screens = "\n".join(p.read_text() for p in (ROOT / "src/daemonsight/web").rglob("*") if p.suffix in (".html", ".py")) + "\n".join(f.label for f in settings.FIELDS)
     elsewhere = {"Add Container", "Template", "Apply", "OPNsense:", "Unraid:", "Anything else:", "The hub", "A collector", "+", "Email:",
-                 "Measurements, findings and changes", "Log lines", "Keys, tokens and webhook addresses", "A web search",
+                 "Measurements, findings and changes", "Log lines", "Keys, tokens and webhook addresses", "A web search", "A question to an AI", "PROCESSOR",
                  "Using the most now", "Reset to default"}                     # the screen puts these together from two parts
     for f in (SITE / "pages").rglob("*.md"):
         for label in re.findall(r"\*\*(.+?)\*\*", f.read_text()):
@@ -147,7 +148,7 @@ def test_the_reference_says_everything_a_host_sends():
 
 def test_the_reference_names_every_address_the_hub_asks():
     """Each host name the code holds in a `...HOST`, a feed or an address of its own."""
-    known = {h for f in feeds.FEEDS.values() for h in f.hosts} | {urlsplit(u).hostname for u in (release.URL, *(u for _name, u in home.RESOLVERS), shodan.API, outside.URL)}
+    known = {h for f in feeds.FEEDS.values() for h in f.hosts} | {urlsplit(u).hostname for u in (release.URL, *(u for _name, u in home.RESOLVERS), shodan.API, outside.URL, providers.CLAUDE, providers.OPENAI, providers.GEMINI)}
     for p in (ROOT / "src/daemonsight").rglob("*.py"):
         known |= set(re.findall(r'^[A-Z_]*HOST = "([a-z0-9.-]+)"', p.read_text(), re.M))
     assert known == {h for _who, hosts, _when, _what in reference.ASKS for h in hosts}

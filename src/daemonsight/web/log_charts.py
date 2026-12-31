@@ -9,6 +9,7 @@ from dataclasses import replace
 from ..config import Config
 from ..logs import counts, guide
 from ..remote import devices
+from .ai_routes import about_problem, problem_url
 from .log_views import BAR_SECONDS, BARS, LEVELS, Ask, _iso, _views
 
 PLOT, HEAD = 120, 12        # height of a chart in pixels, and the room above its highest bar
@@ -91,10 +92,10 @@ def _chips(ask: Ask) -> list[dict]:
     return out
 
 
-def _help(ask: Ask, app: str | None, text: str, detail: str | None) -> dict:
-    """What the guide says about a problem, or a web search for it when it says nothing."""
-    got = guide.find(app, text, detail, ask.devices)
-    return got or {"what": None, "steps": [], "search": guide.search(app, text, ask.hide)}
+def _help(ask: Ask, x: dict) -> dict:
+    """What the guide says about a problem, or a web search for it when it says nothing. After that, the way to ask an AI, when one is set up."""
+    got = guide.find(x["app"], x["text"], x["detail"], ask.devices) or {"what": None, "steps": [], "search": guide.search(x["app"], x["text"], ask.hide)}
+    return {**got, "ask": {"url": problem_url(x["id"]), "done": about_problem(x["id"]) in ask.answered} if ask.ai else None}
 
 
 def _mark(ask: Ask, key: str, hidden: set[str], back: str) -> dict:
@@ -108,7 +109,7 @@ def charts(cfg: Config, ask: Ask, more: bool = False, only_resolved: bool = Fals
     v, st = _views(), counts.state(cfg)
     out = {"chips": _chips(ask), "charts": [], "problems": [], "lists": [], "note": [], "waiting": False, "every": 60,
            "live": ask.at is None and not ask.win and not ask.view and not ask.before, "self": ask.url("/logs/charts", all="1" if more else None, resolved="1" if only_resolved else None), "only_resolved": only_resolved, "mark": None}
-    out["help"] = _help(ask, ask.chosen["app"], ask.chosen["text"], ask.chosen["detail"]) if ask.chosen else None
+    out["help"] = _help(ask, ask.chosen) if ask.chosen else None
     if st["error"]:
         out["note"].append(f"The last count was not complete: {st['error']}.")
     elif st["checked"] and ask.now - st["checked"] > 600:
@@ -164,7 +165,7 @@ def charts(cfg: Config, ask: Ask, more: bool = False, only_resolved: bool = Fals
     for x in most["problems"]:
         top = max(x["bars"].values(), default=1)
         out["problems"].append({
-            "text": devices.in_text(x["text"], ask.devices), "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "help": _help(ask, x["app"], x["text"], x["detail"]), "n": f"{x['n']:,}", "last": _iso(x["last"]),
+            "text": devices.in_text(x["text"], ask.devices), "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "help": _help(ask, x), "n": f"{x['n']:,}", "last": _iso(x["last"]),
             "ago": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(x["last"])), "new": st["first"] <= a - 86400 and x["first"] >= a, "mark": _mark(ask, x["id"], hidden, here), "url": ask.url(hash_="activity", **{**NO_PICK, "p": x["id"]}),
             "bars": [{**_place(i, len(slots)), "y": SPARK - h, "h": h} for i, t in enumerate(slots) if (c := x["bars"].get(t)) for h in [round(max(2, (SPARK - 2) * c / top), 1)]]})
     out["total"], out["once"] = most["problems_total"], most["once"]

@@ -4,7 +4,8 @@
 {% macro help(h) %}{% if h.what %}<p class="mb-1 ds-entry-sum">{{ h.what }}</p><div class="fw-bold">What to do</div><ol class="ds-entry-list">{% for s in h.steps %}<li>{{ s }}</li>{% endfor %}</ol>
   <div class="text-secondary small">Source: <a href="{{ h.url }}" target="_blank" rel="noopener noreferrer">{{ h.source }}</a></div>
   {% else %}<p class="mb-1">There is no guidance for this message yet.</p>{% if h.search %}<div>Search the web for <a href="{{ h.search.url }}" target="_blank" rel="noopener noreferrer">{{ h.search.words }}</a></div>
-  <div class="text-secondary small">Opens DuckDuckGo with exactly these words. Names of your systems, devices and accounts, and all addresses, are left out.</div>{% endif %}{% endif %}{% endmacro %}
+  <div class="text-secondary small">Opens DuckDuckGo with exactly these words. Names of your systems, devices and accounts, and all addresses, are left out.</div>{% endif %}{% endif %}
+  {% if h.ask %}<div class="mt-2 ds-noprint"><a class="btn btn-sm" href="{{ h.ask.url }}">{{ 'Show the AI answer' if h.ask.done else 'Ask AI' }}</a></div>{% endif %}{% endmacro %}
 {% macro mark(m) %}<form method="post" action="/logs/resolved" class="m-0 ds-noprint"><input type="hidden" name="p" value="{{ m.id }}"><input type="hidden" name="back" value="{{ m.back }}"><button class="btn btn-sm text-nowrap" type="submit" name="action" value="{{ 'undo' if m.state == 'resolved' else 'resolve' }}">{{ 'Undo' if m.state == 'resolved' else 'Mark resolved' }}</button></form>{% endmacro %}
 {% macro marked(m) %}{% if m.state != 'open' %}Marked resolved <time datetime="{{ m.at }}" data-ds-clock>{{ m.text }}</time>{{ ', and it happened again' if m.state == 'back' else '. It has not happened since.' }}{% endif %}{% endmacro %}
 <div id="log-charts"{% if g.live or g.waiting %} hx-get="{{ g.self }}" hx-trigger="every {{ g.every }}s" hx-swap="outerHTML"{% endif %}>

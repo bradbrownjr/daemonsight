@@ -184,6 +184,23 @@ class NotifyConfig:
 
 
 @dataclass
+class AiConfig:
+    """On the hub: ask an AI about a log problem or finding, when somebody presses the button. Off by default. The API keys are not
+    here: they are saved on the Settings page, in files under <data_dir>/ai/."""
+    provider: str = "off"            # "off", "claude", "openai", "gemini" or "ollama"
+    claude_model: str = "claude-opus-5-6"
+    openai_model: str = "gpt-6.2-sol"
+    gemini_model: str = "gemini-helium"
+    ollama_url: str = ""             # "http://192.0.2.20:11434"
+    ollama_model: str = "qwen3.5:9b"
+    ollama_thinking: str = "auto"    # "auto" (what the model does by itself), "on" or "off"
+    ollama_context: int = 16384      # Ollama's own default is 4096 on a card with less than 24 GB, which cuts a question off
+    ollama_keep_minutes: int = 5     # how long the model stays loaded after an answer
+    ollama_names: bool = False       # leave names and addresses in a question to Ollama
+    daily_limit: int = 20            # questions in 24 hours
+
+
+@dataclass
 class RetentionConfig:
     """How long the database keeps history: on a host its collector prunes,
     on a hub the hub prunes every host's rows. 0 keeps for good."""
@@ -236,6 +253,7 @@ class Config:
     home: HomeConfig = field(default_factory=HomeConfig)
     remote: RemoteConfig = field(default_factory=RemoteConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
+    ai: AiConfig = field(default_factory=AiConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     backup: BackupConfig = field(default_factory=BackupConfig)
     # Web UIs to link from each source's panel, e.g. {caddy = "https://...",
@@ -294,6 +312,7 @@ def _apply(obj, values: dict, section: str, seen: set[str] | None = None) -> Non
 
 
 ROLES = ("server", "workstation")
+AI_PROVIDERS = ("off", "claude", "openai", "gemini", "ollama")
 
 
 def valid_role(value, warn: bool = False) -> str:
@@ -350,6 +369,9 @@ def load(path: str | os.PathLike | None = None) -> Config:
         logging.getLogger("daemonsight").warning(
             "unknown [outside] source %r; using \"internetdb\" (known: internetdb, shodan)", cfg.outside.source)
         cfg.outside.source = "internetdb"
+    if cfg.ai.provider not in AI_PROVIDERS:
+        logging.getLogger("daemonsight").warning("unknown [ai] provider %r; using \"off\" (known: %s)", cfg.ai.provider, ", ".join(AI_PROVIDERS))
+        cfg.ai.provider = "off"
     return cfg
 
 

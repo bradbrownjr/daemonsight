@@ -3993,6 +3993,21 @@ Nothing is written from memory, and an entry names the site, address, port or un
   the exact words before anything is sent. The hub itself sends nothing.
 - On one network's logs, 15 entries covered 99.9% of 3,903 problem lines.
 
+**Asking an AI** (`ai/`, `web/ai_routes.py`), for a message without an entry or when the steps didn't help. Off by default.
+
+- **Documentation first.** The Ask AI page shows DaemonSight's own entry above the question, the AI gets it and is asked to add to it, and
+  the answer names documents to compare it with. An answer is never a finding, an alert or an entry in the guide.
+- **A person sends every question** and sees its exact text first. Private details are replaced by words (`ai/private.py`), which the hub
+  turns back in the answer. In doubt a dotted name is replaced: files, units and well-known public services are the exceptions.
+- **Providers** (`ai/providers.py`): Claude through Anthropic's package, OpenAI, Gemini and Ollama over httpx. Only the container installs
+  the package (`requirements-ai.txt`), since a host never asks anything.
+- **No sign-in with a subscription** (checked 2026-12-31). Anthropic doesn't permit it in other apps, and Google calls it a violation of
+  its terms for Gemini CLI. OpenAI allows it for open-source and locally hosted apps, but its sign-in returns to the computer the browser
+  runs on, and the hub is usually another one. It could be added if that is solved.
+- **The answer's form** is asked for with a JSON schema and checked again on arrival, because Ollama doesn't enforce it for every model
+  (ollama issues 14645, 18774). A small model that writes sentences instead is shown as it is; anything cut off is an error.
+- **Answers** are in `ai_answers` (schema version 19). A deleted one leaves an empty row for a day, so that it still counts for the limit.
+
 **Marked as resolved.** A problem on the Logs page can be taken off the list until it happens again (`log_resolved`, schema version 17).
 What is stored is the time of the newest line about it, and a line with a later time brings it back, marked Back and above the rest.
 One line is enough for that, where a new problem needs two to be listed. The comparison is between two times of the same sender, so a

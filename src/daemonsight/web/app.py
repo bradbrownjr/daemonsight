@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
+from ..ai import keys as ai_keys
 from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan, usage
 from ..config import Config
 from ..logs import JOURNAL_TYPE, journal
@@ -48,7 +49,7 @@ def _safe_next(value: str | None) -> str:
 
 
 def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | None = None,
-               cve_client=None, remote_net: Net | None = None, outside_client=None, home_client=None) -> FastAPI:
+               cve_client=None, remote_net: Net | None = None, outside_client=None, home_client=None, ai_net=None) -> FastAPI:
     if secret is None:
         secret = Path(cfg.web.secret_file).read_text().strip()
     if len(secret) < 32:
@@ -95,6 +96,8 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
         finally:
             for t in tasks:
                 t.cancel()
+            if hub_conn is not None:
+                await _app.state.ai.stop()
             if receiver is not None:
                 await asyncio.to_thread(receiver.stop)
 
@@ -186,6 +189,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
         ctx = {"theme": theme(request), "theme_pref": theme_pref(request), "path": request.url.path, "base": "", "hub": cfg.hub.enabled,
                "upload_problem": problem,
                "logs_on": cfg.hub.enabled and cfg.logs.enabled,
+               "ai_on": hub_conn is not None and live(hub_conn).ai.provider != "off",
                "can_accept": cfg.hub.enabled, "flash": notice, "menu_hosts": menu_hosts,
                "page_sections": sections.for_host(host.get("kind") if hasattr(host, "get") else None), **ctx}
         return templates.TemplateResponse(request, name, ctx, status_code=status)
@@ -258,6 +262,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
         events = views.events_list(conn, db.HUB_HOST, 20) if conn is not None and can_edit else []
         ctx = {"groups": groups, "tabs": tabs, "tab": tab, "read_only": settings.read_only(live(conn) if conn is not None else cfg),
                "shodan": {"saved": shodan.key_saved(cfg), "path": str(cfg.shodan_key_path)},
+               "ai_keys": {p: ai_keys.read(cfg.data_dir, p) is not None for p in ai_keys.NAMES}, "guides": settings.GUIDES,
                "can_edit": can_edit, "config_path": str(file_path), "errors": errors or {},
                "posted": posted or {}, "problems": problems or [], "events": events, "no_filter": True, "host": None,
                "home": views.home_status(conn, cfg) if conn is not None else None,
@@ -301,6 +306,9 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
             # taken out here and written to its own file, never to the settings table.
             typed_key = next((v for k, v in items if k == "shodan_key"), "").strip()
             items = [(k, v) for k, v in items if k != "shodan_key"]
+            # The same for the key of an AI provider: ai_key_claude and so on.
+            typed_ai = {p: t for p in ai_keys.NAMES if (t := next((v for k, v in items if k == f"ai_key_{p}"), "").strip())}
+            items = [(k, v) for k, v in items if not k.startswith("ai_key_")]
             tab = next((v for k, v in items if k == "tab" and v in settings.TAB_IDS), settings.TAB_IDS[0])
             refused = [k for k, _ in items if k not in settings.BY_KEY and k not in ("group", "reset", "tab")]
             resets = [v for k, v in items if k == "reset"]
@@ -336,6 +344,15 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                     errors["outside.source"] = str(exc)
             if values.get("outside.source") == "shodan" and not typed_key and not shodan.key_saved(cfg):
                 errors["outside.source"] = "No Shodan API key is saved. Paste your key under Source, then save."
+            for p, text in typed_ai.items():
+                try:
+                    ai_keys.clean(text)
+                except ValueError as exc:
+                    errors[f"ai.{p}_model"] = str(exc)
+            if (p := values.get("ai.provider")) in ai_keys.NAMES and p not in typed_ai and ai_keys.read(cfg.data_dir, p) is None:
+                errors["ai.provider"] = f"No {ai_keys.NAMES[p]} API key is saved. Paste your key below, then save."
+            if values.get("ai.provider") == "ollama" and not values.get("ai.ollama_url", settings.effective(cfg, hub_conn).ai.ollama_url):
+                errors["ai.ollama_url"] = "Enter the address of your Ollama."
             if errors:
                 with reader() as conn:
                     return settings_page(request, conn, 400, errors=errors, posted=posted,
@@ -352,13 +369,22 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                 db.add_event(hub_conn, db.HUB_HOST, time.time(), "setting", "Shodan API key saved", detail=f"by {by}")
                 log.info("Shodan API key saved by %s from %s", by, client)
                 key_saved = True
+            for p, text in typed_ai.items():
+                try:
+                    ai_keys.write(cfg.data_dir, p, text)
+                except OSError as exc:
+                    log.error("Could not save the %s API key: %s", ai_keys.NAMES[p], exc.strerror or type(exc).__name__)
+                    flash(request, "Nothing was saved: the key file could not be written. Check the data folder's permissions.", error=True)
+                    return RedirectResponse("/settings/ai", status_code=303)
+                db.add_event(hub_conn, db.HUB_HOST, time.time(), "setting", f"{ai_keys.NAMES[p]} API key saved", detail=f"by {by}")
+                log.info("%s API key saved by %s from %s", ai_keys.NAMES[p], by, client)
             changed = settings.save(hub_conn, cfg, values, by)
             for key in changed:
                 log.info("Setting %s changed by %s from %s", key, by, client)
             group = next((settings.BY_KEY[k].group for k in posted), "")
-            if changed or key_saved:
-                names = [settings.BY_KEY[k].name for k in changed] + (["Shodan API key"] if key_saved else [])
-                flash(request, "Saved: " + "; ".join(names) + ". It applies at the next pass of the chore that uses it.")
+            if changed or key_saved or typed_ai:
+                names = [settings.BY_KEY[k].name for k in changed] + (["Shodan API key"] if key_saved else []) + [f"{ai_keys.NAMES[p]} API key" for p in typed_ai]
+                flash(request, "Saved: " + "; ".join(names) + ("." if group == "ai" else ". It applies at the next pass of the chore that uses it."))
             else:
                 flash(request, "No changes: those values are already in effect.")
             return RedirectResponse(f"/settings/{settings.tab_of(group)}#{group}" if group else f"/settings/{tab}", status_code=303)
@@ -540,6 +566,8 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                                         reader=reader, net=net)
         from .host_routes import add_host_routes
         add_host_routes(app, cfg, hub_conn, render=render, require_login=require_login, flash=flash)
+        from .ai_routes import add_ai_routes
+        add_ai_routes(app, cfg, hub_conn, render=render, require_login=require_login, flash=flash, net=ai_net)
         if cfg.logs.enabled:
             from .log_routes import add_log_routes
             add_log_routes(app, cfg, hub_conn, render=render, require_login=require_login, flash=flash)
