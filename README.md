@@ -9,6 +9,8 @@
 
 <p align="center"><strong>Logs you can understand, and guidance on how to fix what they show</strong></p>
 
+<p align="center"><a href="https://daemonsight.us">Website and user guide</a> · <a href="https://daemonsight.us/start/">Start here</a> · <a href="https://daemonsight.us/fix/">Fix a problem</a></p>
+
 <p align="center">
   <a href="https://github.com/bradbrownjr/daemonsight/actions/workflows/image.yml"><img src="https://github.com/bradbrownjr/daemonsight/actions/workflows/image.yml/badge.svg" alt="Hub image build status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/bradbrownjr/daemonsight" alt="MIT license"></a>

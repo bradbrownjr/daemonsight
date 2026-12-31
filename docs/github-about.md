@@ -1,6 +1,6 @@
 # GitHub repository settings (manual)
 
-Not applied by any script. The owner sets these in the repository's web UI.
+Not applied by any script. Set in the repository's web UI or with `gh`. Applied on 2026-12-31, except the social preview, which only the web UI can set.
 
 ## About description
 
@@ -10,12 +10,18 @@ Settings via the gear next to "About" on the repository page (350 characters at 
 Logs you can understand, and guidance on how to fix what they show. Self-hosted, for Linux servers, Docker, Unraid, OPNsense and UniFi.
 ```
 
+## Website
+
+```
+https://daemonsight.us
+```
+
 ## Topics
 
 At most 20, lowercase letters, numbers and hyphens (GitHub Docs: classifying your repository with topics).
 
 ```
-self-hosted homelab logs syslog log-management security attack-surface cve docker unraid opnsense unifi crowdsec fail2ban caddy linux server-monitoring dashboard python fastapi htmx
+self-hosted homelab logs syslog log-management security attack-surface cve docker unraid opnsense unifi crowdsec fail2ban caddy linux server-monitoring dashboard python fastapi
 ```
 
 ## Social preview

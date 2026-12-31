@@ -25,7 +25,7 @@ def _no_advisory_spacing(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_priority_fetch(request, monkeypatch):
-    """The CVE chore asks raw.githubusercontent.com for a newer prioritisation table once a day (cve/priority_fetch.py); the
+    """The CVE chore asks raw.githubusercontent.com for a newer prioritisation table once a week (cve/priority_fetch.py); the
     chore tests' fake servers know nothing of it. tests/test_priority_fetch.py tests it for real."""
     if request.module.__name__.endswith("test_priority_fetch"):
         return
