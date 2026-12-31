@@ -22,6 +22,6 @@ The line is the average, and the shaded part reaches up to the highest reading. 
 
 ![The services and containers that use the most CPU and memory now.](/programs.png)
 
-**Using the most now** has the same for this moment. Drag across a chart, and it shows that time instead. Only the names of programs are collected, never what was typed after them.
+**Using the most now** has the same for this moment. Drag across a chart, and it shows that time instead. This page has only the names of programs, not what was typed after them. [What it collects](/reference/data/)
 
 A full disk shows up here long before it is full. Look at the 30 days view: a line that climbs a little every day tells you how much time is left.
