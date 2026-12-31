@@ -841,8 +841,8 @@ TLS sockets with a throwaway certificate.
    3a. Pending updates, reboots, services on old libraries: the `packages` source, `pkg` rules and Packages page. Done for apt and, since Fedora support, for dnf5 too.
    3b. CVE matching on the hub: collectors send installed packages (source name and version) and the release; the hub matches them against the Debian security tracker, rates each CVE with CISA BOD 26-04's table (see "Prioritisation"), and raises one finding per package. Vulnerabilities page, `cve.*` rules, and Fedora's pending advisories. No scanner binary on the hosts. Done for Debian, Raspberry Pi OS and Ubuntu (see "CVE matching" and "CVE matching: Ubuntu"). See also the automatic-updates advice in 3a (`pkg.auto_updates_off`).
    3c. CVEs in container images: the package list read from each running Debian- or Ubuntu-based container through the Docker API, matched the same way; Alpine through its security database. Trivy may come later, opt-in and pinned, for other bases. Parts 1 to 3 are done: the reader reads each running image's package list, the Container images page shows each image's base OS and support status (`docker.eol_base`), Debian images are matched against the Debian tracker, Alpine images against Alpine's security database and Ubuntu images against Canonical's OVAL data (`docker.image_cves`). See "Docker reader", "Container images", "CVE matching: Alpine images" and "CVE matching: Ubuntu".
-4. Alerts (Ntfy, Slack, Discord, email) and digests: done. Then scheduled reports, then history charts with drill-down. See "Alerts, digests and reports (phase 4)" and "History charts and drill-down (planned)".
-5. `.deb` package and docs.
+4. Alerts (Ntfy, Slack, Discord, email) and digests: done. History charts with drill-down: done, apart from disk I/O by process and network by container (see "History charts: what is left"). Then scheduled reports. See "Alerts, digests and reports (phase 4)".
+5. `.deb` package and docs. The site with the user guides is started: see "The site".
 
 Log collection runs on the hub: syslog, journals from hosts, the Logs page, a
 check of DNS lookups, and what the firewall and CrowdSec stopped. A Windows
@@ -4119,18 +4119,38 @@ which services and programs use the CPU and memory, as often as `system` does
   49 ms on a 12-thread container host with 113 processes and many control groups.
 - **Not there:** a host without cgroup v2. The Usage page says so.
 
-## History charts and drill-down (planned)
+## The site
+
+`website/` makes the public site: a home page and the user guides. This file and the
+other notes in `docs/` are not part of it. `website/build.py` writes plain HTML into
+`website/dist`; `.github/workflows/site.yml` publishes that with GitHub Pages.
+
+- **The app's own words.** The "Fix common problems" pages hold no guidance of
+  their own. `website/fixes.py` has made-up log lines and findings; the build puts
+  them through the same code as the hub (`logs/counts.py`, `logs/guide.py`,
+  `guidance.py`) and writes what comes out. `tests/test_website.py` fails when the
+  app explains something that no page has, or when a guide names a button that
+  isn't on the screen.
+- **Why not Jekyll.** GitHub can build a Jekyll site by itself, but Jekyll can't run
+  this code, so the pages would have to be written twice or committed as output.
+- **Any address.** Links are relative, so it works under `/daemonsight/` and on a
+  domain of its own. `address` in `website/site.toml` is used where a full address is
+  needed: the sitemap, the preview of a shared link and the "not found" page.
+
+Sources: GitHub Docs, "Using custom workflows with GitHub Pages", and the READMEs of
+`actions/upload-pages-artifact` and `actions/deploy-pages`.
+
+## History charts: what is left
 
 The Logs page has its charts (see "Charts of the logs"), the History page those
 of findings and events (see "Findings and events over time"), and the Usage page
 those of CPU, memory, disk and network (see "Usage over time"), with the
-containers of an Unraid server behind each busy time. What is left is the same
-for the other systems, which needs new collectors:
+containers of an Unraid server and the services and programs of a Linux host behind
+each busy time (see "Services and programs behind a busy time"). What is left needs
+new collectors:
 
 | Chart | Drill-down | From |
 |---|---|---|
-| CPU | Top processes and containers | One psutil pass a minute (top 10); per-container CPU from the cgroup files |
-| Memory | Top processes and containers by resident memory | Same samples |
 | Disk I/O | Top processes by reads and writes | psutil per-process I/O counters (root) |
 | Disk space | Which mount filled, and when | Already collected per mount; folder sizes only on request |
 | Network | Per interface; per container on Docker hosts | Interface counters; container counters from the cgroup or Docker. Per-process traffic needs eBPF, so not at first |

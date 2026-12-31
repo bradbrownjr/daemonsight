@@ -20,8 +20,8 @@ def main() -> None:
     logo = Image.open(ROOT / "assets/logo-dark-256.png").convert("RGBA").resize((96, 96))
     img.paste(logo, (64, 52), logo)
     d.text((176, 56), "DaemonSight", font=ImageFont.truetype(a.font, 56), fill=FG)
-    d.text((176, 124), "Self-hosted security dashboard for Linux servers,", font=ImageFont.truetype(a.font, 26), fill=MUTED)
-    d.text((176, 158), "Docker, Unraid and OPNsense", font=ImageFont.truetype(a.font, 26), fill=MUTED)
+    d.text((176, 124), "Logs you can understand, and guidance", font=ImageFont.truetype(a.font, 26), fill=MUTED)
+    d.text((176, 158), "on how to fix what they show", font=ImageFont.truetype(a.font, 26), fill=MUTED)
     shot = Image.open(ROOT / "docs/images/hosts.png").convert("RGB")
     w = 1152
     shot = shot.resize((w, round(shot.height * w / shot.width)), Image.LANCZOS)

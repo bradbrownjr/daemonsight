@@ -1,0 +1,6 @@
+{% extends "doc.html" %}
+{% block text %}
+<form class="find" id="find" role="search" hidden><label for="q">A line from your log, or a few words from it</label><input type="search" id="q" autocomplete="off" spellcheck="false" placeholder="connect: connection refused"><p id="found" role="status"></p></form>
+<ul class="cards" id="fixes">{% for p in fixes %}<li data-words="{{ p.words }}"><a href="{{ p.url }}"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></a></li>{% endfor %}</ul>
+<p>What you paste stays in your browser. The names and addresses in the examples are made up.</p>
+{% endblock %}

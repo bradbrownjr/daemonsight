@@ -1,0 +1,12 @@
+{% macro lines(c) %}
+<div class="log">
+  {% if c.raw %}<div class="log-raw"><b>{{ c.app }}</b> {{ c.raw }}</div>{% endif %}
+  <div class="log-plain"><span class="log-tag">{{ "In plain words" if c.raw else "DaemonSight says" }}</span><strong>{{ c.shown }}</strong>{% if c.detail %}<span class="log-more">{{ c.detail }}</span>{% endif %}</div>
+</div>
+{% endmacro %}
+{% macro help(c, level="h3") %}
+<p>{{ c.what }}</p>
+<{{ level }}>What to do</{{ level }}>
+<ol>{% for s in c.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+{% if c.source %}<p class="source">Source: <a href="{{ c.url }}">{{ c.source }}</a></p>{% endif %}
+{% endmacro %}

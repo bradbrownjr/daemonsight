@@ -1,0 +1,17 @@
+# The public site. `address` is where it is published, without a slash at the end. For a domain of its own, change it here and
+# set the domain under Settings, Pages in the repository.
+title = "DaemonSight"
+tagline = "Logs you can understand, and guidance on how to fix what they show."
+about = "DaemonSight collects the logs of your servers, firewall and containers in one place, says in plain words what a problem means, and lists the steps to fix it."
+address = "https://bradbrownjr.github.io/daemonsight"
+repo = "https://github.com/bradbrownjr/daemonsight"
+pictures = ["problems.png", "problems-phone.png", "social-preview.png"]
+
+[[nav]]
+title = "Start here"
+pages = ["/start/", "/start/install-the-hub/", "/start/add-a-system/", "/start/send-logs/", "/start/first-problem/"]
+
+[[nav]]
+title = "Fix common problems"
+pages = ["/fix/"]
+fixes = true
