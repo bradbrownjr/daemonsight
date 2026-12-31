@@ -4008,6 +4008,18 @@ Nothing is written from memory, and an entry names the site, address, port or un
   (ollama issues 14645, 18774). A small model that writes sentences instead is shown as it is; anything cut off is an error.
 - **Answers** are in `ai_answers` (schema version 19). A deleted one leaves an empty row for a day, so that it still counts for the limit.
 
+**The chat** (`ai/chat.py`, `web/chat_routes.py`, `partials/chat.html`) answers questions about all systems. Its button is on every page once
+a provider is chosen and has its key or address.
+
+- **The hub writes the summary, the AI explains it.** Findings are in the hub's own order (severity, then deadline, then age), and the AI is
+  told to keep to it. At most three findings of one kind on one system are
+  named and the rest counted, or old container images would fill the list. Each list says how much it leaves out, and says so when a part could not be read, so that silence isn't taken for "all fine".
+- **Marks become links.** Findings and problems have marks (F1, L1, R1). The AI returns the mark of what a point is about, never an address.
+- **One chat at a time**, stored as rows of `ai_answers` with `about = 'chat'`. What the hidden words stand for is in memory only, so after a
+  restart, or when the provider, model or address changes, a chat can be read and not continued.
+- **No tools.** The AI can't fetch logs or pages. Log lines hold text from outsiders, and a model that acts on what it reads could be steered.
+- **A plain panel, not a popover:** `app.js` holds every refresh while a popover is open. It stays open on the next page on a wide screen only.
+
 **Marked as resolved.** A problem on the Logs page can be taken off the list until it happens again (`log_resolved`, schema version 17).
 What is stored is the time of the newest line about it, and a line with a later time brings it back, marked Back and above the rest.
 One line is enough for that, where a new problem needs two to be listed. The comparison is between two times of the same sender, so a

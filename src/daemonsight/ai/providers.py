@@ -57,6 +57,11 @@ def model_of(ai) -> str:
     return getattr(ai, f"{ai.provider}_model", "")
 
 
+def ready(ai, data_dir) -> bool:
+    """Whether a question could be sent: a provider is chosen, and its key or address is there."""
+    return bool(ai.ollama_url) if ai.provider == "ollama" else ai.provider in keys.NAMES and keys.read(data_dir, ai.provider) is not None
+
+
 def is_cloud(ai) -> bool:
     """Whether the question leaves the owner's own machines. Ollama also offers models that run on ollama.com."""
     return ai.provider != "ollama" or bool(re.search(r"[:-]cloud$", ai.ollama_model))

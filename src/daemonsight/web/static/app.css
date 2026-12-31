@@ -583,3 +583,30 @@ a.ds-rank:hover { color: inherit; text-decoration: none; background: var(--tblr-
 .ds-ask-title { overflow-wrap: anywhere; }
 .ds-ask-input { font-size: .8125rem; line-height: 1.5; }
 .ds-ask-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; background: transparent; color: inherit; padding: 0; font-size: .8125rem; }
+
+/* The chat in the corner of every page. */
+.ds-chat-btn { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1020; gap: .5rem; min-height: 44px; border-radius: 2rem; box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .35); }
+.ds-chat-on .ds-chat-btn { display: none; }
+footer.ds-chat-room { padding-bottom: 5.5rem !important; }
+.ds-chat { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1030; width: 26rem; max-width: calc(100vw - 2.5rem); height: min(42rem, calc(100dvh - 2.5rem)); box-shadow: 0 .5rem 2rem rgba(0, 0, 0, .45); }
+.ds-chat[hidden] { display: none; }
+.ds-chat-in { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ds-chat-head { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem; border-bottom: 1px solid var(--tblr-border-color); }
+.ds-chat-head h2:focus { outline: none; }
+.ds-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem; overflow-wrap: anywhere; }
+.ds-chat-foot { padding: .75rem 1rem; border-top: 1px solid var(--tblr-border-color); }
+.ds-chat-me { width: fit-content; max-width: 85%; margin: 0 0 .75rem auto; padding: .5rem .75rem; border-radius: .75rem .75rem .125rem .75rem; background: var(--tblr-bg-surface-secondary); }
+.ds-chat-ai { margin-bottom: 1.25rem; }
+.ds-chat-ai li { margin-bottom: .5rem; }
+.ds-chat-busy { display: none; }
+.htmx-request .ds-chat-busy { display: block; margin-top: .5rem; }
+.ds-chat form.htmx-request .btn { opacity: .6; pointer-events: none; }
+.ds-chat-link { display: block; font-size: .8125rem; }
+.ds-chat-tips { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+@media (max-width: 767.98px) {
+  .ds-chat-btn { right: .75rem; bottom: .75rem; width: 48px; height: 48px; padding: 0; border-radius: 50%; }
+  .ds-chat-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ds-chat { inset: 0; width: 100%; max-width: none; height: 100dvh; border: 0; border-radius: 0; }
+  .ds-chat .btn, .ds-chat .form-control:not(textarea) { min-height: 44px; }
+  .ds-chat-on body { overflow: hidden; }
+}

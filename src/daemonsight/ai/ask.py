@@ -129,8 +129,9 @@ class Desk:
         self.data_dir, self.conn, self.net = data_dir, conn, net or providers.Net()
         self._one, self._tasks = asyncio.Semaphore(1), set()
 
-    def send(self, ai, about: str, title: str, question: str, by: str, hider: Hider) -> None:
-        """Store the question and start on it. The page asks for the answer until it is there. Raises Failed at the daily limit."""
+    def send(self, ai, about: str, title: str, question: str, by: str, hider: Hider, *, system: str = SYSTEM, schema: dict = SCHEMA, read=None) -> None:
+        """Store the question and start on it. The page asks for the answer until it is there. Raises Failed at the daily limit.
+        `read` makes what is stored of the answer's text. Without it that is `parse`, and only the newest answers about one thing are kept."""
         now = time.time()
         if self.conn.execute("SELECT 1 FROM ai_answers WHERE about=? AND done_at IS NULL", (about,)).fetchone():
             return
@@ -138,18 +139,18 @@ class Desk:
             raise providers.Failed(f"The limit of {ai.daily_limit} questions in 24 hours is reached. You can raise it under Settings, AI.")
         self.conn.execute("DELETE FROM ai_answers WHERE about='' AND asked_at <= ?", (now - DAY,))
         row = self.conn.execute("INSERT INTO ai_answers (about,title,provider,model,question,asked_at,asked_by) VALUES (?,?,?,?,?,?,?)",
-                                (about, title[:300], ai.provider, providers.model_of(ai), question, now, by)).lastrowid
-        task = asyncio.get_running_loop().create_task(self._run(row, ai, about, question, hider))
+                                (about, title[:1000], ai.provider, providers.model_of(ai), question, now, by)).lastrowid
+        task = asyncio.get_running_loop().create_task(self._run(row, ai, about, question, system, schema, read or (lambda text: parse(text, hider)), KEPT if read is None else None))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _run(self, row: int, ai, about: str, question: str, hider: Hider) -> None:
+    async def _run(self, row: int, ai, about: str, question: str, system: str, schema: dict, read, kept: int | None) -> None:
         answer = error = None
         got = providers.Reply("")
         try:
             async with self._one:
-                got = await providers.ask(ai, self.data_dir, SYSTEM, question, SCHEMA, self.net)
-            answer = json.dumps(parse(got.text, hider))
+                got = await providers.ask(ai, self.data_dir, system, question, schema, self.net)
+            answer = json.dumps(read(got.text))
         except providers.Failed as exc:
             error = str(exc)
         except Exception as exc:                # the page must say that it failed, whatever it was
@@ -157,8 +158,9 @@ class Desk:
             error = f"Something went wrong in DaemonSight ({type(exc).__name__})."
         self.conn.execute("UPDATE ai_answers SET answer=?, error=?, done_at=?, model=?, tokens_in=?, tokens_out=? WHERE id=?",
                           (answer, error, time.time(), got.model or providers.model_of(ai), got.tokens_in, got.tokens_out, row))
-        self.conn.execute("DELETE FROM ai_answers WHERE about=? AND asked_at <= ? AND id NOT IN (SELECT id FROM ai_answers WHERE about=? ORDER BY id DESC LIMIT ?)",
-                          (about, time.time() - DAY, about, KEPT))
+        if kept is not None:
+            self.conn.execute("DELETE FROM ai_answers WHERE about=? AND asked_at <= ? AND id NOT IN (SELECT id FROM ai_answers WHERE about=? ORDER BY id DESC LIMIT ?)",
+                              (about, time.time() - DAY, about, kept))
         log.info("Asked %s (%s): %s", ai.provider, got.model or providers.model_of(ai), "answered" if answer else "no answer")
 
     async def stop(self) -> None:

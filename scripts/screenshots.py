@@ -490,7 +490,7 @@ def build_hub(workdir: Path):
     alert = site_pictures.alert_email(conn, NOW)
     conn.close()
     webapp.full_version = lambda: "0.1.0"
-    app = webapp.create_app(cfg, remote_net=net)
+    app = webapp.create_app(cfg, remote_net=net, ai_net=site_pictures.chat_net())
     app.state.logs = logs
     app.state.sample_alert = alert
     return app

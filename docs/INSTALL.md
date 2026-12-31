@@ -1197,7 +1197,8 @@ Remove does both.
 ### Ask an AI
 
 Off by default. On the hub's Settings page, AI tab, choose a provider and paste its API key, or enter the address of your Ollama. Test
-checks the key or server and the model without asking a question. After that, log problems and findings have an Ask AI button. Documented
+checks the key or server and the model without asking a question. After that, log problems and findings have an Ask AI button, and every
+page has one in the corner for a chat about everything the hub found. Documented
 guidance stays first on that page, and nothing is sent until you press Send. What is sent is described in SECURITY.md, "Questions to an AI".
 
 - **Claude** needs the `anthropic` package. The hub's container has it. On another install: `pip install 'daemonsight[ai]'`.

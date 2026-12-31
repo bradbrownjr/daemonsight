@@ -483,6 +483,37 @@
   // Account menu: put the panel under its button, and move focus into it, so the keyboard can reach the
   // items. Escape and a click outside close a popover natively, and focus goes back to the button:
   // https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/toggle_event
+  // The chat in the corner. It stays open on the next page on a wide screen; on a phone it covers the page, so there it doesn't.
+  function initChat() {
+    var panel = document.getElementById("ds-chat"), inside = document.getElementById("ds-chat-in"), button = document.querySelector("[data-ds-chat=open]");
+    if (!panel || !inside || !button || !window.htmx) return;
+    function remember(on) { try { window.sessionStorage.setItem("daemonsight:chat", on ? "1" : ""); } catch (e) { /* private mode */ } }
+    function set(on, quiet) {
+      panel.hidden = !on;
+      button.setAttribute("aria-expanded", on ? "true" : "false");
+      document.documentElement.classList.toggle("ds-chat-on", on);
+      remember(on);
+      if (on) { panel.setAttribute("data-focus", quiet ? "" : "1"); window.htmx.trigger(inside, "ds-chat-open"); } else if (!quiet) button.focus();
+    }
+    button.addEventListener("click", function () { set(panel.hidden); });
+    panel.addEventListener("click", function (e) { if (e.target.closest("[data-ds-chat=close]")) set(false); });
+    panel.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); set(false); } });
+    document.body.addEventListener("htmx:afterSwap", function (e) {
+      if (e.detail.target !== inside) return;
+      var log = document.getElementById("ds-chat-log"), said = log && log.querySelectorAll(".ds-chat-me");
+      // The newest question at the top, so that a long answer is read from its beginning.
+      if (said && said.length) log.scrollTop = said[said.length - 1].offsetTop - log.offsetTop - 12;
+      if (panel.getAttribute("data-focus") === "1") {
+        var to = document.getElementById("ds-chat-ask") || document.getElementById("ds-chat-title");
+        if (to) to.focus({ preventScroll: true });
+      }
+    });
+    panel.addEventListener("submit", function () { panel.setAttribute("data-focus", "1"); });
+    var was = "";
+    try { was = window.sessionStorage.getItem("daemonsight:chat"); } catch (e) { /* private mode */ }
+    if (was && !phone.matches) set(true, true); else remember(false);
+  }
+
   function initAccount() {
     var pop = document.getElementById("ds-acct-pop");
     var button = document.getElementById("ds-acct-btn");
@@ -698,6 +729,7 @@
     initLog();
     initMenu();
     initAccount();
+    initChat();
     initSectionMenus();
     window.addEventListener("hashchange", showTarget);
     applyAll();

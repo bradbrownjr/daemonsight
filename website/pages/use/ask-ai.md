@@ -1,6 +1,6 @@
 ---
 title: Ask an AI
-summary: For a message nobody has written an explanation for, or when the steps didn't help.
+summary: For a message without an explanation, or to ask what matters most.
 ---
 DaemonSight explains problems from the documentation of the program they come from. When it has no explanation for one, or you want to know more, you can ask an AI. This is off until you set it up.
 
@@ -31,11 +31,21 @@ Set a spending limit on the provider's site too. DaemonSight sends 20 questions 
 
 Choose **Ask AI** below a problem on the Logs page, or beside a finding. The page shows the documented steps first. Below them is the exact text that would be sent.
 
-Names, addresses and accounts are taken out: `photos.example.com` becomes `SITE_1`. The hub puts the real ones back into the answer. Read the text before you send it, because DaemonSight can't know everything that is private to you. You can change it, or add what you have tried.
+Names, addresses and accounts are taken out: `photos.example.com` becomes `SITE_1`. The hub puts the real ones back into the answer. Read the text before you send it, because DaemonSight can't know everything that is private to you. The name of a container image stays, for example, also when your own account is in it. You can change it, or add what you have tried.
 
 ![A question before it is sent. The site is called SITE_1 and the addresses LOCAL_ADDRESS_1 and 2.](/ask-question.png)
 
 Nothing leaves the hub until you choose **Send**.
+
+## Ask about everything at once
+
+The **Ask AI** button in the corner of every page opens a chat about all your systems. Choose a question such as **What should I worry about most?**, or type your own.
+
+![The chat: a question, an answer with links to the findings it is about, and room to ask more.](/chat.png)
+
+The AI gets a summary that the hub writes: your systems, the open findings in order of importance, the errors your logs repeat, and what changed this week. It doesn't get your logs, and it can't look anything up. You see the summary before the first question is sent. Further questions in the same chat go out as soon as you choose **Send**.
+
+Below each point is a link to the finding or log problem it is about, so you can check it. **Start over** deletes the chat.
 
 ## Use the answer with care
 

@@ -67,7 +67,7 @@ def add_ai_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fla
         """The owner's names of systems, devices, accounts and repositories, and the devices by address."""
         from . import log_views
         there = devices.known(conn)
-        out = [r["id"] for r in conn.execute("SELECT id FROM hosts")] + [x for d in there.values() for x in (d["name"], d["note"])] + log_views._people(conn)
+        out = [r["id"] for r in conn.execute("SELECT id FROM hosts UNION SELECT host FROM findings")] + [x for d in there.values() for x in (d["name"], d["note"])] + log_views._people(conn)
         for r in conn.execute("SELECT id, repos FROM remotes"):
             out += [r["id"], *(x for repo in re.findall(r"[\w.-]+/[\w.-]+", r["repos"] or "") for x in (repo, *repo.split("/")))]
         if cfg.logs.enabled:
@@ -134,7 +134,7 @@ def add_ai_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fla
         left = max(0, ai.daily_limit - ask.used(conn, time.time()))
         return render(request, "ask.html", {"page": "ask", "v": {"host": None, "no_filter": True}, "s": s, "draft": draft, "system": ask.SYSTEM, "longest": ask.LONGEST, "left": left, "plain": plain,
                                             "ai": {"on": ai.provider != "off", "name": providers.NAMES.get(ai.provider, ""), "model": providers.model_of(ai), "cloud": cloud,
-                                                   "ready": keys.read(cfg.data_dir, ai.provider) is not None if ai.provider in keys.NAMES else bool(ai.ollama_url)}})
+                                                   "ready": providers.ready(ai, cfg.data_dir)}})
 
     @app.get("/ask/answer", response_class=HTMLResponse)
     async def answer_only(request: Request, p: str = "", host: str = "", rule: str = "", key: str = ""):
@@ -216,3 +216,6 @@ def add_ai_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fla
         unsaved = text or any(v != getattr(chosen(), k) for k, v in typed.items())
         flash(request, said + (" Nothing is saved yet: enter it again and press Save AI." if unsaved else ""))
         return back
+
+    from .chat_routes import add_chat_routes
+    add_chat_routes(app, cfg, conn, render=render, require_login=require_login, chosen=chosen, refuse=refuse, known_names=known_names, goes_to=goes_to)

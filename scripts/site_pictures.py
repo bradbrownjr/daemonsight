@@ -129,6 +129,25 @@ def seed_answer(conn, cfg, now: float) -> None:
                  (f"problem:{key}", title, "ollama", "qwen3.5:9b", "A repeated log problem on a small network.", json.dumps(answer), now - 95, "admin", now - 60, 912, 1480))
 
 
+def chat_net():
+    """A stand-in for Ollama with one answer, made up for the picture. Its points are about findings and a log problem of the sample hub."""
+    import httpx
+
+    from daemonsight.ai import providers
+
+    def answer(request):
+        asked = json.loads(request.content)["messages"][-1]["content"]
+        def mark(words):
+            return next(line[3:line.index("]")] for line in asked.split("\n") if line.startswith("- [") and words in line)
+        points = [("Port 5432 is the database's own port, and it is open on every interface. If only programs on this host use it, publish it on 127.0.0.1.", mark("Port 5432/tcp")),
+                  ("The nightly backup failed. Read why before you change anything else, so that you have a way back.", mark("backup.service failed")),
+                  ("The photo site answers with an error. The program behind it is probably stopped.", mark("answered 502"))]
+        says = {"answer": "Close the open database port first, then get the backup running again. Both are on web-01.", "points": [{"text": t, "about": m} for t, m in points],
+                "unsure": "The summary doesn't say why the backup failed."}
+        return httpx.Response(200, json={"model": "qwen3.5:9b", "message": {"content": json.dumps(says)}, "done_reason": "stop", "prompt_eval_count": 2100, "eval_count": 900})
+    return providers.Net(httpx.MockTransport(answer))
+
+
 def seed(conn, data_dir, now: float) -> None:
     seed_usage(conn, now)
     seed_history(conn, now)
@@ -259,6 +278,15 @@ def take(browser, base: str, out: Path, shots, alert: str) -> None:
         page.locator("#problems tbody tr", has_text="answered 502").first.locator("a.btn").click()
         _settle(page, shots)
         _card(page, "#question", out / f"ask-question{tail}.png", 1000)
+        page.goto(base + "/logs")
+        page.locator("[data-ds-chat=open]").click()
+        page.locator(".ds-chat-tips button, .ds-chat-link").first.wait_for()
+        if not tail:                                # the phone shows the same chat
+            page.locator(".ds-chat-tips button").first.click()
+            page.locator("#ds-chat button[value=send]").click()
+        page.locator(".ds-chat-link").first.wait_for()
+        page.locator("#ds-chat").screenshot(path=str(out / f"chat{tail}.png"))
+        page.locator("[data-ds-chat=close]").click()
         page.goto(base + "/hosts/new")              # what to run on a new host; the address here is this script's own
         page.fill("#name", "web-02" if not tail else "web-03")
         page.locator("button[type=submit].btn-primary").click()

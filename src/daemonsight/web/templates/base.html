@@ -145,7 +145,12 @@
   {% block content %}{% endblock %}
   {% endif %}
 </main>
-<footer class="container-xl pb-4 text-secondary">DaemonSight {{ version }}</footer>
+<footer class="container-xl pb-4 text-secondary{{ ' ds-chat-room' if ai_ready }}">DaemonSight {{ version }}</footer>
+{% if ai_ready %}
+{# The chat. Not a popover: app.js holds every refresh while one is open, and this can stay open for long. #}
+<button type="button" class="ds-chat-btn btn btn-primary ds-js-only ds-noprint" data-ds-chat="open" aria-controls="ds-chat" aria-expanded="false"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg><span>Ask AI</span></button>
+<div class="ds-chat card ds-noprint" id="ds-chat" role="dialog" aria-labelledby="ds-chat-title" hidden><div id="ds-chat-in" class="ds-chat-in" hx-get="/chat" hx-trigger="ds-chat-open"><h2 class="visually-hidden" id="ds-chat-title">Ask AI</h2></div></div>
+{% endif %}
 {% endblock %}
 </body>
 </html>

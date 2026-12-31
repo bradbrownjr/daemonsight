@@ -660,10 +660,12 @@ host needs a VPN or an open inbound port for DaemonSight. The design is in
     hub. Its terms are your plan's; see INSTALL.md, "Outside checks".
 - **Questions to an AI (optional).** Off by default (Settings, AI, or `[ai] provider`). With a provider chosen, log problems and findings
   have an Ask AI button.
-  - *When something is sent.* Only when a signed-in user presses Send on the Ask AI page. No job, alert or finding asks an AI. The page
-    shows the exact text of the question first and the user can change it; the fixed instructions are behind a link below it.
+  - *When something is sent.* Only when a signed-in user presses Send. No job, alert or finding asks an AI. The exact text of the question
+    is shown first and the user can change it; the fixed instructions are behind a link below it. In the chat this holds for the first
+    question. Each further one is sent at once, with the text already seen and the answers so far, and "What was sent" shows it afterward.
   - *What is in it.* For a log problem: the program, the message, up to three of its newest lines, and DaemonSight's own guidance. For a
-    finding: its title, severity, details, command and steps. Passwords and tokens are masked by the same rules as in container logs.
+    finding: its title, severity, details, command and steps. For the chat: a summary with each system's name, version and state, up to 20
+    open findings, 8 repeated log problems, 5 findings that keep coming back, and what opened and cleared in 7 days. Passwords and tokens are masked by the same rules as in container logs.
     Addresses, web addresses' names and queries, email and hardware addresses, long ids, account names, and the names of your systems,
     devices and repositories become words such as `SITE_1` (`ai/private.py`). What a word stands for stays in the hub's memory, and the
     hub puts the real names back into the answer. This works by patterns and lists, so it can miss a name nobody could know is private.
@@ -681,9 +683,10 @@ host needs a VPN or an open inbound port for DaemonSight. The design is in
   - *Text from outsiders.* Anyone on the internet can write into a log (a user name tried over SSH), so a question can hold text meant to
     steer the AI. The instructions say to treat it as data, which lowers the risk and doesn't remove it. What limits the harm is that the
     AI gets no tools and its answer is only text: checked for its form, cut to length, stripped of control and direction characters, shown
-    through autoescaped templates, without links it chose. It is marked "Not checked". The document titles in it open a web search.
+    through autoescaped templates, without links it chose. It is marked "Not checked". The document titles in it open a web search. In the chat it can name a mark from the
+    summary, such as F1, and the hub links to the page that mark stands for; any other mark is dropped.
   - *Limits.* 20 questions in 24 hours unless you change it, one at a time. The questions and answers are in the hub's database until you
-    delete them; for each problem or finding, the newest three are kept.
+    delete them; for each problem or finding, the newest three are kept, and one chat at a time.
 - **Shodan's reply is untrusted text.** It is capped at 1 MiB (4 MiB for a full
   Shodan API host lookup, which carries every banner), parsed as
   JSON and cut down to ports (integers 1 to 65535), per port a transport (a
