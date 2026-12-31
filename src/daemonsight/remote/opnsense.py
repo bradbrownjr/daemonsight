@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from . import roles
+from . import devices, roles
 from .client import Net, RemoteError, Rest, scrub
 from .unraid import num, text
 
@@ -46,6 +46,8 @@ PATHS = {
     "resources": "/api/diagnostics/system/system_resources",
     "disk": "/api/diagnostics/system/system_disk",
     "temperature": "/api/diagnostics/system/system_temperature",
+    "leases": "/api/dhcpv4/leases/search_lease",
+    "arp": "/api/diagnostics/interface/get_arp",
 }
 ALLOWED = frozenset(PATHS.values())
 
@@ -80,12 +82,15 @@ SOURCES: dict[str, Source] = {s.name: s for s in (
            "Firewall, NAT, Destination NAT"),
     Source("opnsense_caddy", "Caddy sites", "Services: Caddy", ("caddy", "caddy_status"), SLOW,
            "Services, Caddy Web Server, Reverse Proxy", optional=True),
+    Source("opnsense_leases", "DHCP leases", "Services: ISC DHCPv4: Leases", ("leases",), SLOW, "Services, ISC DHCPv4, Leases", optional=True),
+    Source("opnsense_arp", "ARP table", "Diagnostics: ARP Table", ("arp",), SLOW, "Interfaces, Diagnostics, ARP Table"),
 )}
 
 # The plugin sources: a firewall without os-caddy or os-tailscale answers 404 for them, which is "not installed".
 OPTIONAL = frozenset(n for n, s in SOURCES.items() if s.optional)
 ALL_PRIVILEGES = tuple(dict.fromkeys(s.privilege for s in SOURCES.values()))
 SNAPSHOT_PREFIX = "opnsense_"
+DEVICES = ("opnsense_leases", "opnsense_arp")      # lists of devices, for their names (remote/devices.py)
 
 
 # The page in OPNsense's own web UI for each source (core and plugin `Menu.xml` files), to open from a panel.
@@ -95,6 +100,7 @@ UI_PATH = {
     "opnsense_services": "/ui/core/service", "opnsense_tailscale": "/ui/tailscale/status",
     "opnsense_firmware": "/ui/core/firmware#status", "opnsense_rules": "/ui/firewall/filter",
     "opnsense_nat": "/ui/firewall/d_nat", "opnsense_caddy": "/ui/caddy/reverse_proxy",
+    "opnsense_leases": "/ui/dhcpv4/leases", "opnsense_arp": "/ui/diagnostics/interface/arp",
 }
 
 
@@ -485,6 +491,34 @@ def parse_system(responses: dict) -> dict:
             "disks": disks, "temperatures": temps}
 
 
+def parse_leases(d: dict) -> dict:
+    """ISC DHCP's leases: the os-isc-dhcp plugin's `searchLeaseAction` (it was in core before). A row of `type` static is a
+    reservation, which the owner named; `descr` is its description. One address can have an old lease and a new one."""
+    out: dict[str, dict] = {}
+    if not isinstance(d, dict) or not isinstance(d.get("rows"), list):
+        raise ValueError("not a list of leases")
+    for r in sorted(_rows(d), key=lambda r: (r.get("type") != "static", r.get("state") != "active", r.get("status") != "online")):
+        ip, note = devices.private(r.get("address")), devices.name(r.get("descr"))
+        if ip and ip not in out:
+            host = devices.name(r.get("hostname"))
+            out[ip] = {"ip": ip, "mac": devices.mac(r.get("mac")), "name": host or note, "note": note if host else "",
+                       "maker": text(r.get("man"), 80), "fixed": r.get("type") == "static"}
+    return {"devices": list(out.values())}
+
+
+def parse_arp(rows) -> dict:
+    """The ARP table (core `InterfaceController::getArpAction`): every device the firewall talked to lately, also those with
+    a fixed address. The WAN side has the provider's equipment, whose addresses are not private and are left out."""
+    if not isinstance(rows, list):
+        raise ValueError("not a list")
+    out: dict[str, dict] = {}
+    for r in [r for r in rows if isinstance(r, dict)][:ROWS_MAX]:
+        ip, hw = devices.private(r.get("ip")), devices.mac(r.get("mac"))
+        if ip and hw and not r.get("expired") and ip not in out:
+            out[ip] = {"ip": ip, "mac": hw, "name": devices.name(r.get("hostname")), "note": "", "maker": text(r.get("manufacturer"), 80), "fixed": False}
+    return {"devices": list(out.values())}
+
+
 def parse(source: str, responses: dict) -> dict:
     """`responses` maps each PATHS key the source reads to its parsed JSON."""
     first = responses[SOURCES[source].paths[0]]
@@ -499,6 +533,8 @@ def parse(source: str, responses: dict) -> dict:
         "opnsense_rules": lambda: parse_rules(first),
         "opnsense_nat": lambda: parse_nat(first),
         "opnsense_caddy": lambda: parse_caddy(responses),
+        "opnsense_leases": lambda: parse_leases(first),
+        "opnsense_arp": lambda: parse_arp(first),
     }[source]()
 
 

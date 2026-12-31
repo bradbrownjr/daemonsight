@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% from "_macros.html" import info_button, info_panel %}
+{% block title %}History · DaemonSight{% endblock %}
+{% macro bars(c, label, cls="") %}
+<figure class="ds-chart {{ cls }}" data-ds-chart="{{ c.pattern }}" data-ds-unit="{{ c.unit }}"{% if c.last %} data-ds-last{% endif %}>
+  <svg class="ds-chart-plot" height="{{ c.height + (22 if c.ticks else 1) }}" role="group" aria-label="{{ label }}">
+    <line x1="0" x2="100%" y1="{{ c.height }}" y2="{{ c.height }}" class="ds-chart-base"/>
+    <svg width="100%" height="{{ c.height }}">
+      {% for b in c.bars %}{% if b.h %}<a href="{{ b.url }}" class="ds-bar{{ ' ds-bar-out' if b.out }}" data-a="{{ b.a }}" data-b="{{ b.b }}" data-n="{{ b.n }}" data-bad="0" data-day="{{ b.day }}" aria-label="{{ b.day }}: {{ b.n }} {{ b.unit }}"><rect class="ds-bar-hit" x="{{ b.hx }}" width="{{ b.hw }}" y="0" height="{{ c.height }}"/><rect class="ds-bar-all" x="{{ b.x }}" width="{{ b.w }}" y="{{ b.y }}" height="{{ b.h + 4 }}" rx="3"/></a>
+      {% else %}<g class="ds-bar" data-a="{{ b.a }}" data-b="{{ b.b }}" data-n="0" data-bad="0" data-day="{{ b.day }}"><rect class="ds-bar-hit" x="{{ b.hx }}" width="{{ b.hw }}" y="0" height="{{ c.height }}"/></g>{% endif %}{% endfor %}
+    </svg>
+    {{ ticks(c.ticks, c.height + 17) }}
+  </svg>
+</figure>
+{% endmacro %}
+{% macro ticks(list, y) %}{% for t in list %}<text x="{{ t.x }}" y="{{ y }}" text-anchor="middle"{% if t.odd %} class="ds-tick-odd"{% endif %}>{{ t.text }}</text>{% endfor %}{% endmacro %}
+{% macro found(rows) %}
+<div class="list-group list-group-flush">{% for f in rows %}
+  <div class="list-group-item d-flex gap-3 align-items-start"><span class="badge ds-sev {{ f.badge }}">{{ f.label }}</span>
+    <div class="ds-min0 flex-fill"><a href="{{ f.url }}">{{ f.title }}</a><div class="text-secondary small">{{ f.host }} · {% if f.times and f.times > 1 %}{{ f.times }} times, last {% endif %}<time datetime="{{ f.at }}" data-ds-clock>{{ f.ago }}</time></div></div></div>{% endfor %}
+</div>
+{% endmacro %}
+{% macro times(rows, logs) %}<div class="table-responsive"><table class="table card-table">
+    <thead><tr><th>Opened</th><th>Cleared</th><th class="text-end">Lasted</th>{% if logs %}<th>Logs</th>{% endif %}</tr></thead>
+    <tbody>{% for x in rows %}<tr><td data-label="Opened"><time datetime="{{ x['from'] }}" data-ds-clock>{{ x.from_text }}</time></td><td data-label="Cleared">{% if x.to %}<time datetime="{{ x.to }}" data-ds-clock>{{ x.to_text }}</time>{% else %}<span class="badge bg-orange-lt">Open now</span>{% endif %}</td>
+      <td class="text-end" data-label="Lasted">{{ x.lasted }}</td>{% if logs %}<td data-label="Logs">{% if x.logs %}<a href="{{ x.logs }}">Lines around then</a>{% else %}<span class="text-secondary">None kept</span>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table></div>{% endmacro %}
+{% macro happened(rows, logs) %}<div class="table-responsive"><table class="table card-table"><thead><tr><th>When</th><th>System</th><th>What</th>{% if logs %}<th>Logs</th>{% endif %}</tr></thead>
+    <tbody>{% for x in rows %}<tr><td class="text-nowrap" data-label="When"><time datetime="{{ x.at }}" data-ds-clock>{{ x.ago }}</time></td><td data-label="System">{{ x.host }}</td><td data-label="What">{{ x.title }}{% if x.detail %}<div class="text-secondary small">{{ x.detail }}</div>{% endif %}</td>
+      {% if logs %}<td data-label="Logs">{% if x.logs %}<a href="{{ x.logs }}">Lines around then</a>{% else %}<span class="text-secondary">None kept</span>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>{% endmacro %}
+{% macro ranks(rows) %}<ul>{% for x in rows %}<li><a class="ds-rank" href="{{ x.url }}"><span>{{ x.text }}{% if x.more %}<small>{{ x.more }}</small>{% endif %}</span><span>{{ x.n }}</span><svg height="6" aria-hidden="true"><rect class="ds-bar-all" width="{{ x.w }}%" height="6"/></svg></a></li>{% endfor %}</ul>{% endmacro %}
+
+{% block content %}
+<div class="mb-4 d-flex flex-wrap justify-content-between align-items-end gap-3">
+  <div><div class="page-pretitle">Findings and events over time</div><h1 class="page-title">History</h1></div>
+  <div class="d-flex flex-wrap align-items-end gap-2">
+    {% if v.mode == "all" %}<form method="get" action="/history" class="d-flex align-items-end gap-2 m-0"><input type="hidden" name="period" value="{{ v.period }}">
+      <div><label class="form-label" for="history-host">System</label><select class="form-select" id="history-host" name="host"><option value="">All systems</option>{% for h in v.hosts %}<option{% if h == v.chosen %} selected{% endif %}>{{ h }}</option>{% endfor %}</select></div>
+      <button class="btn" type="submit">Show</button></form>
+    {% else %}<a class="btn" href="{{ v.back }}">Back to all</a>{% endif %}
+    <div class="btn-group" role="group" aria-label="Period">{% for p in v.periods %}<a class="btn{{ ' active' if p.on }}"{% if p.on %} aria-current="true"{% endif %} href="{{ p.url }}">{{ p.text }}</a>{% endfor %}</div>
+  </div>
+</div>
+{% for n in v.note %}<p><strong>{{ n }}</strong></p>{% endfor %}
+{% if v.first %}<p class="text-secondary">The history starts {{ v.first }}.</p>{% endif %}
+{% if v.chips %}<ul class="ds-chips mb-3" aria-label="Narrowed to">{% for x in v.chips %}<li><span class="ds-chip-text">{{ x.text }}</span><a class="btn btn-sm" href="{{ x.off }}" aria-label="Remove: {{ x.text }}">Remove</a></li>{% endfor %}</ul>{% endif %}
+
+{% if v.mode == "finding" %}
+<section class="card mb-4 ds-calm" id="finding" aria-labelledby="finding-title">
+  {% if not v.finding %}<div class="card-header"><h2 class="card-title" id="finding-title">Not found</h2></div><div class="card-body">This finding is not kept any more.</div>
+  {% else %}{% set f = v.finding %}
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-2" id="finding-title"><span class="badge ds-sev {{ f.badge }}">{{ f.label }}</span> {{ f.title }}</h2>
+    <div class="card-actions text-secondary">{{ f.host }}{% if f.now %} · <a href="{{ f.now }}">Open now</a>{% endif %}</div></div>
+  <div class="card-body">
+    <p>{% if f.times %}Opened <strong>{{ f.times }} time{{ 's' if f.times != 1 }}</strong> in this period, {{ 'usually for' if f.times > 1 else 'for' }} {{ f.usually }}{% if f.times > 1 %}, {{ f.sum }} in total{% endif %}.{% else %}It did not open in this period.{% endif %}{% if f.before %} It opened {{ f.before }} time{{ 's' if f.before != 1 }} before.{% endif %}</p>
+    {% if f.chart %}<div class="ds-ranks ds-ranks-wide">
+      <div><h3>{{ f.chart.title }}</h3>{{ bars(f.chart, "Times it opened") }}</div>
+      <div><h3>By hour of the day</h3><svg class="ds-chart-still" height="86" width="100%" role="img" aria-label="Times it opened, by hour of the day">{% for h in f.hours %}<rect class="ds-bar-all" x="{{ h.x }}" width="{{ h.w }}" y="{{ h.y }}" height="{{ h.h }}"><title>{{ h.text }}</title></rect>{% endfor %}<line x1="0" x2="100%" y1="64" y2="64" class="ds-chart-base"/>{% for h in (3, 6, 9, 12, 15, 18, 21) %}<text x="{{ '%.2f' % (h * 100 / 24) }}%" y="81" text-anchor="middle"{% if h % 6 %} class="ds-tick-odd"{% endif %}>{{ '%02d' % h }}:00</text>{% endfor %}</svg></div>
+    </div>{% endif %}
+  </div>
+  {% if f.rows %}{{ times(f.rows[:10], f.rows|selectattr("logs")|list) }}
+  {% if f.rows|length > 10 %}<details class="border-top"><summary class="card-body py-2">{{ f.rows|length - 10 }} earlier</summary>{{ times(f.rows[10:], f.rows|selectattr("logs")|list) }}</details>{% endif %}
+  {% if f.of > f.rows|length %}<div class="card-footer text-secondary small">The newest {{ f.rows|length }} of {{ f.of }}. Choose a bar to see others.</div>{% endif %}{% endif %}
+  {% endif %}
+</section>
+
+{% elif v.mode == "group" %}
+<section class="card mb-4 ds-calm" id="group" aria-labelledby="group-title">
+  <div class="card-header"><h2 class="card-title" id="group-title">{{ v.group.title }}</h2><div class="card-actions text-secondary">{{ v.group.host }} · {{ v.group.rows|length }} open</div></div>
+  {% if v.group.rows %}{{ found(v.group.rows) }}{% else %}<div class="card-body text-secondary">None are open now.</div>{% endif %}
+</section>
+
+{% elif v.mode == "kind" %}
+<section class="card mb-4 ds-calm" id="events" aria-labelledby="events-title">
+  <div class="card-header"><h2 class="card-title" id="events-title">{{ v.k.title }}</h2><div class="card-actions text-secondary">{% if v.k.inside is not none %}{{ v.k.inside }} of {% endif %}{{ v.k.total }}</div></div>
+  <div class="card-body">{% if v.k.chart %}{{ bars(v.k.chart, v.k.title) }}{% else %}<span class="text-secondary">None in this period.</span>{% endif %}</div>
+  {% if v.k.rows|length > 1 %}<div class="card-body border-top ds-ranks"><div><h3>Most</h3>{{ ranks(v.k.rows) }}{% if v.k.more %}<p class="text-secondary small mb-0">{{ v.k.more }} more</p>{% endif %}</div></div>{% endif %}
+</section>
+{% if v.latest.rows %}<section class="card mb-4 ds-calm" id="latest" aria-labelledby="latest-title">
+  <div class="card-header"><h2 class="card-title" id="latest-title">{{ 'The newest ' ~ v.latest.rows|length if v.latest.cut else 'All of them' }}</h2></div>
+  {{ happened(v.latest.rows[:20], v.latest.rows|selectattr("logs")|list) }}
+  {% if v.latest.rows|length > 20 %}<details class="border-top"><summary class="card-body py-2">{{ v.latest.rows|length - 20 }} earlier</summary>{{ happened(v.latest.rows[20:], v.latest.rows|selectattr("logs")|list) }}</details>{% endif %}
+</section>{% endif %}
+
+{% else %}
+<section class="card mb-4 ds-calm" id="open" aria-labelledby="open-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="open-title">Open findings{{ info_button("open-info", "How to use the charts") }}</h2>
+    {{ info_panel("open-info", "How to use the charts", "Each bar is what was open at the end of that day, on the hub's clock. All rows have the same scale. Choose a bar, or drag across several, to see what opened and what cleared then. Accepted findings count too. A finding is counted with the severity it had last.") }}
+    <div class="card-actions text-secondary">{{ v.open.total }} open{% if v.open.held %}, {{ v.open.held }} accepted{% endif %}</div></div>
+  <div class="card-body ds-history">
+    <div>
+      {% for r in v.open.rows %}<div class="ds-sevrow"><span class="badge ds-sev {{ r.badge }}">{{ r.label }}</span><span class="ds-sevn">{{ r.n }}</span>{{ bars(r.chart, r.label ~ " findings open at the end of each " ~ ("week" if v.weekly else "day")) }}<span class="text-secondary small">{{ r.change or '' }}</span></div>{% endfor %}
+      <div class="ds-sevrow" aria-hidden="true"><span></span><span></span><svg class="ds-chart-still" height="18" width="100%">{{ ticks(v.open.axis, 13) }}</svg><span></span></div>
+      <details class="small mt-2"><summary>The numbers as a table</summary><div class="table-responsive ds-chart-table"><table class="table table-sm"><thead><tr><th>{{ 'Week' if v.weekly else 'Day' }}</th>{% for n in v.open.names %}<th class="text-end">{{ n }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for r in v.open.table %}<tr><td>{{ r.day }}</td>{% for n in r.n %}<td class="text-end">{{ n }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></details>
+    </div>
+    {% if v.open.groups %}<div class="ds-ranks"><div><h3>What they are</h3>{{ ranks(v.open.groups) }}{% if v.open.others %}<p class="text-secondary small mb-0">{{ v.open.others }} other{{ 's' if v.open.others != 1 }}</p>{% endif %}</div></div>{% endif %}
+  </div>
+</section>
+
+{% if v.day %}<section class="card mb-4 ds-calm" id="day" aria-labelledby="day-title">
+  <div class="card-header"><h2 class="card-title" id="day-title">{{ v.day.title }}</h2></div>
+  {% for l in v.day.lists %}<div class="card-body{{ ' border-top' if not loop.first }} py-3"><h3 class="mb-0">{{ l.title }} <span class="text-secondary">{{ l.n }}</span></h3></div>
+  {% if l.rows %}{{ found(l.rows[:10]) }}{% if l.rows|length > 10 %}<details class="border-top"><summary class="card-body py-2">{{ l.rows|length - 10 }} more{% if l.of > l.rows|length %} (of {{ l.of - 10 }}){% endif %}</summary>{{ found(l.rows[10:]) }}</details>{% endif %}{% endif %}{% endfor %}
+</section>{% endif %}
+
+{% if v.again.rows %}<section class="card mb-4 ds-calm" id="again" aria-labelledby="again-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="again-title">Findings that keep coming back{{ info_button("again-info", "What is listed") }}</h2>
+    {{ info_panel("again-info", "What is listed", "Findings that opened three times or more in this period. Choose one to see each time. Waiting updates and Docker's build cache are left out: they come and go because the system is looked after. A length of 1 min often means that one check failed.") }}</div>
+  <div class="table-responsive"><table class="table table-vcenter card-table ds-problems">
+    <thead><tr><th>Finding</th><th>When</th><th class="text-end">Times</th><th class="text-end">Usually lasts</th><th class="text-end">In total</th><th>Last opened</th></tr></thead>
+    <tbody>{% for x in v.again.rows %}<tr><td data-label="Finding"><a href="{{ x.url }}">{{ x.title }}</a><div class="text-secondary small">{{ x.host }}</div></td>
+      <td data-label="When"><svg class="ds-minibars" height="24" aria-hidden="true">{% for b in x.bars %}<rect class="ds-bar-all" x="{{ b.x }}" width="{{ b.w }}" y="{{ b.y }}" height="{{ b.h }}"/>{% endfor %}<line x1="0" x2="100%" y1="23.5" y2="23.5" class="ds-chart-base"/></svg></td>
+      <td class="text-end" data-label="Times">{{ x.times }}</td><td class="text-end" data-label="Usually lasts">{{ x.usually }}</td><td class="text-end" data-label="In total">{{ x.sum }}</td>
+      <td class="text-nowrap" data-label="Last opened">{% if x.open %}<span class="badge bg-orange-lt">Open now</span>{% else %}<time datetime="{{ x.at }}" data-ds-clock>{{ x.ago }}</time>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if v.again.all %}<div class="card-footer"><a class="btn btn-sm" href="{{ v.again.all }}">Show all {{ v.again.total }}</a></div>{% endif %}
+</section>{% endif %}
+
+<section class="card mb-4 ds-calm" id="events" aria-labelledby="events-title">
+  <div class="card-header"><h2 class="card-title" id="events-title">Events</h2></div>
+  <div class="card-body ds-ranks ds-ranks-wide">
+    {% for k in v.events %}<div>
+      <div class="d-flex flex-wrap justify-content-between gap-2"><h3 class="mb-0"><a href="{{ k.url }}">{{ k.title }}</a></h3><span class="text-secondary small">{% if k.inside is not none %}{{ k.inside }} of {% endif %}{{ k.total }} {{ k.unit }}{% if k.busiest %}, at most {{ k.busiest }} in a {{ 'week' if v.weekly else 'day' }}{% endif %}</span></div>
+      {% if k.chart %}<div class="mt-2">{{ bars(k.chart, k.title) }}</div>
+      <div class="small">{% if k.top %}{{ k.top.share }}: <a href="{{ k.top.url }}">{{ k.top.text }}</a>{% endif %}{% if k.since %}<span class="text-secondary">{{ '. ' if k.top }}None since {{ k.since }}</span>{% endif %}</div>
+      {% else %}<div class="text-secondary mt-2">None in this period.</div>{% endif %}
+    </div>{% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

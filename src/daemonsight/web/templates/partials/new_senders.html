@@ -6,6 +6,7 @@
     {% for x in new_senders[:20] %}
     <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-3">
       <div class="ds-min0"><strong class="font-monospace">{{ x.address }}</strong> is sending logs that are not kept.
+        {% if x.device and x.device.name %}<div>Your network knows it as {{ x.device.name }}{% if x.device.maker %} ({{ x.device.maker }}){% endif %}.</div>{% endif %}
         <div class="text-secondary small">{% if x.name %}It calls itself {{ x.name }}. {% endif %}{{ '{:,}'.format(x.count) }} line{{ 's' if x.count != 1 }} since {{ x.since }}, last {{ x.seen }}{% if x.apps %}, from {{ x.apps|join(', ') }}{% endif %}.</div></div>
       <div class="d-flex flex-wrap gap-2">
         <form method="post" action="/logs/senders" class="m-0"><input type="hidden" name="address" value="{{ x.address }}"><input type="hidden" name="back" value="{{ path }}"><button class="btn btn-primary" type="submit" name="action" value="keep">Keep its logs</button></form>

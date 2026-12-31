@@ -1019,10 +1019,12 @@ https://docs.opnsense.org/manual/how-tos/user-local.html).
    nobody will use.
 2. In that user's Effective Privileges, add only these (A to Z, the order
    OPNsense lists them in):
+   - Diagnostics: ARP Table (MAC address and maker of the devices on your network)
    - Firewall: NAT: Destination NAT
    - Firewall: Rules [new] (also lists the classic rules)
    - Lobby: Dashboard (CPU, memory, disk, temperature)
    - Services: Caddy (only with the os-caddy plugin)
+   - Services: ISC DHCPv4: Leases (names of the devices, only with ISC DHCP)
    - Status: Interfaces
    - Status: Services
    - System: Firmware (pending updates; it is the broadest, since it also covers

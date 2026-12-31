@@ -39,6 +39,8 @@ OPNSENSE_PRIVILEGE_USE = tuple(sorted((
     ("System: Firmware", "pending updates and reboot needed (the broadest: it can also install and reboot)"),
     ("Services: Caddy", "Caddy sites (needs the os-caddy plugin)"),
     ("Tailscale", "Tailscale routes and exit node (needs the os-tailscale plugin)"),
+    ("Services: ISC DHCPv4: Leases", "names of the devices on your network (only with ISC DHCP)"),
+    ("Diagnostics: ARP Table", "MAC address and maker of the devices on your network"),
 ), key=lambda p: p[0].casefold()))
 OPNSENSE_PRIVILEGES = tuple(name for name, _use in OPNSENSE_PRIVILEGE_USE)
 

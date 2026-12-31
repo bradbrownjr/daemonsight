@@ -53,6 +53,12 @@ def default_replies() -> dict:
                      "firmwareVersion": "6.2.0", "firmwareUpdatable": False, "supported": True, "features": ["accessPoint"],
                      "adoptionTargetSiteIds": [SITE]}],
         "clients": {SITE: 7},
+        "client_rows": {SITE: [
+            {"type": "WIRELESS", "id": "c0000000-0000-4000-8000-000000000001", "name": "Kitchen speaker 00:41", "connectedAt": "2026-01-01T00:00:00Z", "ipAddress": "10.20.0.41",
+             "macAddress": "02:00:00:00:00:41", "uplinkDeviceId": DEV_AP1, "access": {"type": "DEFAULT"}},
+            {"type": "WIRED", "id": "c0000000-0000-4000-8000-000000000002", "name": "02:00:00:00:00:42", "connectedAt": "2026-01-01T00:00:00Z", "ipAddress": "10.20.0.42",
+             "macAddress": "02:00:00:00:00:42", "uplinkDeviceId": DEV_AP1, "access": {"type": "DEFAULT"}},
+            {"type": "VPN", "id": "c0000000-0000-4000-8000-000000000003", "name": "laptop", "connectedAt": "2026-01-01T00:00:00Z", "access": {"type": "DEFAULT"}}]},
         "wifi": {SITE: [
             {"id": WIFI_HOME, "type": "STANDARD", "name": "Home", "enabled": True, "metadata": {"origin": "USER_DEFINED"},
              "network": {"type": "NATIVE"}, "broadcastingFrequenciesGHz": [2.4, 5],
@@ -152,8 +158,9 @@ class FakeUnifi:
             if name == "pending":
                 return httpx.Response(200, json=page(copy.deepcopy(r["pending"]), offset, limit))
             if name == "clients":
-                total = r["clients"].get(site, 0)
-                return httpx.Response(200, json={"offset": offset, "limit": limit, "count": 0, "totalCount": total, "data": []})
+                rows = r["client_rows"].get(site, [])[offset:offset + limit]
+                total = max(r["clients"].get(site, 0), len(r["client_rows"].get(site, [])))
+                return httpx.Response(200, json={"offset": offset, "limit": limit, "count": len(rows), "totalCount": total, "data": copy.deepcopy(rows)})
             if name == "stats":
                 dev = m.group(2)
                 if dev not in r["stats"]:

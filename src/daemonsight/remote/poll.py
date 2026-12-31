@@ -44,7 +44,7 @@ import time
 from .. import db, home, settings
 from ..config import Config
 from ..findings import Finding
-from . import container_watch, crowdsec, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
+from . import container_watch, crowdsec, devices, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
 from .client import Graph, Net, RemoteError, Rest
 
 log = logging.getLogger("daemonsight.remote")
@@ -452,7 +452,8 @@ async def poll_opnsense(conn, cfg: Config, row, net: Net, now: float) -> None:
                 if not opnsense.due(now, prev.taken_at if prev else None, src.tier, row["interval"]):
                     continue
                 try:
-                    results[name] = (True, None, await opnsense.read_source(rest, src))
+                    data = await opnsense.read_source(rest, src)
+                    results[name] = (True, None, devices.remember(prev.data if prev else None, data, now) if name in opnsense.DEVICES else data)
                 except RemoteError as exc:
                     if exc.kind in ("auth", "tls") or (exc.kind == "unreachable" and not any(r[0] for r in results.values())):
                         raise

@@ -27,7 +27,7 @@ from ..config import Config
 from ..logs import JOURNAL_TYPE, journal
 from ..remote.client import Net
 from ..notify import channels as notify_channels, schedule
-from . import access_views, github_views, image_views, log_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
+from . import access_views, github_views, history, image_views, log_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
 from .auth import PasswordStore, RateLimiter
 
 log = logging.getLogger("daemonsight.auth")
@@ -550,6 +550,20 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
             with reader() as conn:
                 ctx = views.hosts_list(conn, live(conn)) if conn else {"hosts": []}
             return render(request, "hosts.html", {"page": "hosts", "v": ctx, "new_senders": log_views.new_senders(app, cfg, hub_conn)})
+
+        @app.get("/history", response_class=HTMLResponse)
+        async def history_page(request: Request):
+            """Findings and events over time. Read in a thread: a year of events takes a moment."""
+            require_login(request)
+            q = dict(request.query_params)
+
+            def read():
+                own = db.connect_reader(cfg.db_path)
+                try:
+                    return history.page(cfg, own, q, time.time(), log_views.state(app, cfg) if cfg.logs.enabled else None)
+                finally:
+                    own.close()
+            return render(request, "history.html", {"page": "history", "v": await asyncio.to_thread(read)})
 
         @app.get("/partials/hosts", response_class=HTMLResponse)
         async def hosts_partial(request: Request):

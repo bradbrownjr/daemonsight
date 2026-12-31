@@ -255,16 +255,22 @@
     var tip = figure.querySelector(".ds-chart-tip"), bars = chartBars(figure), other = document.querySelectorAll(".ds-chart");
     if (from === null) { if (tip) tip.remove(); return; }
     if (!tip) { tip = document.createElement("div"); tip.className = "ds-chart-tip"; figure.appendChild(tip); }
-    var lo = Math.min(from, to), hi = Math.max(from, to), n = 0, bad = 0;
+    var lo = Math.min(from, to), hi = Math.max(from, to), n = 0, bad = 0, unit = figure.getAttribute("data-ds-unit");
     for (var i = lo; i <= hi; i++) {
       n += Number(bars[i].getAttribute("data-n").replace(/,/g, ""));
       bad += Number(bars[i].getAttribute("data-bad").replace(/,/g, ""));
     }
     // The second chart's bars are the errors themselves. The first chart has both numbers.
-    if (other.length > 1) { n = 0; for (i = lo; i <= hi; i++) n += Number(chartBars(other[0])[i].getAttribute("data-n").replace(/,/g, "")); }
+    if (!unit && other.length > 1) { n = 0; for (i = lo; i <= hi; i++) n += Number(chartBars(other[0])[i].getAttribute("data-n").replace(/,/g, "")); }
     tip.textContent = "";
-    [timeSpan(new Date(bars[lo].getAttribute("data-a") * 1000), new Date(bars[hi].getAttribute("data-b") * 1000)),
-      n === bad && bad ? "" : n.toLocaleString() + (n === 1 ? " line" : " lines"), bad ? bad.toLocaleString() + (bad === 1 ? " error or warning" : " errors and warnings") : ""].forEach(function (text, k) {
+    var said;
+    if (unit) {                                  // the History page: whole days on the hub's clock, and a count of its own
+      if (figure.hasAttribute("data-ds-last")) n = Number(bars[hi].getAttribute("data-n").replace(/,/g, ""));
+      var a0 = bars[lo].getAttribute("data-day"), b0 = bars[hi].getAttribute("data-day");
+      said = [lo === hi ? a0 : a0.split(" to ")[0] + " to " + b0.split(" to ").pop(), n.toLocaleString() + " " + unit.split("|")[n === 1 ? 0 : 1]];
+    } else said = [timeSpan(new Date(bars[lo].getAttribute("data-a") * 1000), new Date(bars[hi].getAttribute("data-b") * 1000)),
+      n === bad && bad ? "" : n.toLocaleString() + (n === 1 ? " line" : " lines"), bad ? bad.toLocaleString() + (bad === 1 ? " error or warning" : " errors and warnings") : ""];
+    said.forEach(function (text, k) {
       if (!text) return;
       var row = document.createElement(k === 1 ? "strong" : "div");
       row.textContent = text;

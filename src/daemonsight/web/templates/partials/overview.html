@@ -328,7 +328,7 @@
     {% endif %}
 
     <section class="card" id="events" aria-labelledby="events-title" data-section{% if not v.events %} data-empty{% endif %}>
-      <div class="card-header"><h2 class="card-title" id="events-title">Recent changes</h2>{{ src("src-events", v.src.events) }}</div>
+      <div class="card-header"><h2 class="card-title" id="events-title">Recent changes</h2>{{ src("src-events", v.src.events) }}{% if base %}<div class="card-actions"><a href="/history?host={{ base[3:] }}">History</a></div>{% endif %}</div>
       {% if v.events %}
       <div class="list-group list-group-flush">
         {% for e in v.events %}

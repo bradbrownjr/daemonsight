@@ -53,7 +53,7 @@ one list of what to fix, without a SIEM.
 | Container image CVEs | Debian, Alpine and Ubuntu images, from the package lists the collector or the Unraid Docker reader reads out of running containers |
 | Unraid | GraphQL API, Viewer-only key |
 | OPNsense and CrowdSec | REST API, GET only, and the project's changelog, with the FreeBSD and GitHub advisories it names, for the CVEs a pending update fixes; CrowdSec Local API, read-only key |
-| UniFi Network | Integration API, GET only, with a View Only admin's key: devices, firmware updates, Wi-Fi security, clients as a count |
+| UniFi Network | Integration API, GET only, with a View Only admin's key: devices, firmware updates, Wi-Fi security, and names for the devices in your logs |
 | GitHub | REST API, GET only, with a fine-grained token: open Dependabot alerts of the repositories you list |
 | Seen from outside | Shodan InternetDB or API (off by default) |
 | Alerts and digests | Sent by the hub to Ntfy, Slack, Discord and email: findings that open, get worse, near or pass their deadline, or resolve |

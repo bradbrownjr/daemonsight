@@ -40,6 +40,7 @@ class FakeOpnsense:
             p["nat"]: load("nat"), p["caddy"]: load("caddy"), p["caddy_status"]: load("caddy_status"),
             p["tailscale"]: load("tailscale"), p["tailscale_settings"]: load("tailscale_settings"),
             p["resources"]: load("resources"), p["disk"]: load("disk"), p["temperature"]: load("temperature"),
+            p["leases"]: load("leases"), p["arp"]: load("arp"),
         }
 
     def deny_source(self, source: str) -> None:

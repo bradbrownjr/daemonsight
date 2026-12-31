@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 from .. import db, hub
 from ..config import Config
 from ..logs import counts, explain, journal, senders, store, threats, traffic
+from ..remote import devices
 
 log = logging.getLogger("daemonsight.logs")
 PAGE = 100
@@ -90,7 +91,8 @@ def new_senders(app, cfg: Config, conn) -> list[dict]:
     if not cfg.logs.enabled or s is None or s.receiver is None:
         return []
     now = time.time()
-    return [_sender(x, now) for x in senders.new(conn, cfg, {"strangers": s.receiver.refusals()}, now)]
+    there = devices.known(conn)
+    return [{**_sender(x, now), "device": there.get(x["address"])} for x in senders.new(conn, cfg, {"strangers": s.receiver.refusals()}, now)]
 
 
 def apply(app, conn) -> None:
@@ -205,7 +207,7 @@ class Ask:
     chosen: the lists and the lines are about that part."""
 
     def __init__(self, cfg: Config, conn, st: dict, q: dict, now: float):
-        self.now, self.names = now, senders.names(conn, st["sources"])
+        self.now, self.names, self.devices = now, senders.names(conn, st["sources"]), devices.known(conn)
         self.period = q.get("period") if q.get("period") in PERIODS else "24h"
         self.level = q.get("level") if q.get("level") in LEVELS else ""
         self.kind = q.get("kind") if q.get("kind") in KINDS else ""
@@ -300,7 +302,7 @@ def lines(cfg: Config, conn, ask: Ask) -> dict:
         try:
             said = None if ask.raw else explain.explain(r["app"], r["msg"], ctx.get(ask.names.get(r["source"], r["source"])))
             # What was searched for has to be in view, so a sentence without it gives way to the line.
-            return said if said and ask.text.lower() in said.lower() else None
+            return devices.in_text(said, ask.devices) if said and ask.text.lower() in said.lower() else None
         except Exception:                   # a line nobody thought of must not take the page down
             log.exception("Explaining a line of %s failed", r["app"])
             return None
@@ -344,17 +346,33 @@ def summary(cfg: Config, st: dict) -> dict:
             "drops": [(f"{st['drops'][k]:,}", text) for k, text in DROPS.items() if st["drops"].get(k)]}
 
 
-def dns(cfg: Config) -> dict:
+def dns(cfg: Config, there: dict) -> dict:
     v = _views()
     st = threats.state(cfg)
     lists = [{"title": x["title"], "entries": f"{x['entries']:,}", "ok": v.fmt_ago(x["ok_at"]) if x["ok_at"] else "never", "error": x["error"]} for x in st["lists"].values()]
-    hits = [{"client": h["client"], "domain": h["domain"], "list": st["lists"][h["list"]]["title"], "count": f"{h['count']:,}", "seen": v.fmt_ago(h["last_seen"])}
+    hits = [{"client": h["client"], "name": _called(there, h["client"]), "domain": h["domain"], "list": st["lists"][h["list"]]["title"], "count": f"{h['count']:,}", "seen": v.fmt_ago(h["last_seen"])}
             for h in st["hits"][:100]]
     return {"lists": lists, "hits": hits, "total": len(st["hits"]), "checked": st["checked"], "read_error": st["read_error"],
             "count": f"{st['checked_24h']:,}" if st["checked_24h"] is not None else None}
 
 
-def watch(cfg: Config, conn, st: dict) -> dict:
+def _called(there: dict, address: str) -> str:
+    return (there.get(address) or {}).get("name") or ""
+
+
+def device_card(cfg: Config, there: dict, now: float) -> dict:
+    """Every device with an address on the local network that the hub has a name, a MAC or a DNS lookup for."""
+    ago, got = _views().fmt_ago, counts.askers(cfg, now)
+    looks, rows = got or {}, []
+    for a in {*there, *(x for x in looks if devices.private(x))}:
+        d = there.get(a) or {"name": "", "note": "", "mac": "", "maker": "", "via": "", "seen": 0.0, "system": None}
+        rows.append({"address": a, "name": d["name"], "note": d["note"], "mac": d["mac"], "maker": d["maker"], "via": d["via"] or "DNS lookups", "n": looks.get(a, 0),
+                     "lookups": f"{looks[a]:,}" if a in looks else "–", "gone": ago(d["seen"], now) if d["seen"] and now - d["seen"] > 3600 else None,
+                     "url": "/logs?" + urlencode({"q": a}) + "#activity"})
+    return {"rows": sorted(rows, key=lambda r: (-r["n"], not r["name"], r["name"].lower(), r["address"])), "unread": got is None}
+
+
+def watch(cfg: Config, conn, st: dict, there: dict) -> dict:
     """What the firewall and CrowdSec stopped. Empty parts are left out by the page."""
     v, now = _views(), time.time()
     names, seen, rules = senders.names(conn, st["sources"]), traffic.state(cfg, now), traffic.labels(conn)
@@ -363,9 +381,9 @@ def watch(cfg: Config, conn, st: dict) -> dict:
             "unlogged": bool(rules) and not any(r["log"] for r in rules.values()), "lan_rule": traffic.LAN_RULE,
             "firewall": conn.execute("SELECT 1 FROM remotes WHERE kind='opnsense' AND enabled=1").fetchone() is not None,
             "crowdsec": conn.execute("SELECT 1 FROM remotes WHERE kind='opnsense' AND enabled=1 AND crowdsec_url IS NOT NULL AND crowdsec_url!=''").fetchone() is not None,
-            "blocked": [{"device": r["client"] or "Not known", "dest": r["dest"], "ports": (r["ports"] or "").replace(",", ", "), "tries": f"{r['tries']:,}", "seen": ago(r["last"])}
+            "blocked": [{"device": r["client"] or "Not known", "name": _called(there, r["client"]), "dest": r["dest"], "ports": (r["ports"] or "").replace(",", ", "), "tries": f"{r['tries']:,}", "seen": ago(r["last"])}
                         for r in seen["blocked"][:50]], "blocked_total": len(seen["blocked"]),
-            "bursts": [{"device": b["client"], "tries": b["tries"], "systems": ", ".join(sorted({names.get(s, s) for s in b["systems"]})), "seen": ago(b["last"])} for b in seen["bursts"][:50]],
+            "bursts": [{"device": b["client"], "name": _called(there, b["client"]), "tries": b["tries"], "systems": ", ".join(sorted({names.get(s, s) for s in b["systems"]})), "seen": ago(b["last"])} for b in seen["bursts"][:50]],
             "attacks": f"{seen['attacks']:,}", "any": bool(seen["attacks"]), "since": ago(seen["since"]) if seen["since"] else None,
             "types": [{"name": t["scenario"], "n": f"{t['n']:,}", "addresses": f"{t['addresses']:,}", "seen": ago(t["last"])} for t in seen["types"]],
             "attackers": [{"address": a["value"], "n": f"{a['n']:,}", "types": a["types"].replace(",", ", ")[:200], "seen": ago(a["last"])} for a in seen["attackers"]]}
