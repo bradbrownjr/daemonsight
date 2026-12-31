@@ -23,8 +23,12 @@ Then connect it to the hub:
 
 1. On the hub's Hosts page, choose **Add a Linux host**.
 2. Enter the host's own name, as the command `hostname` prints it, and choose **Add host**.
-3. The hub shows a token once, with two commands. Run the first on the host and paste the token when it asks.
-4. Run the second, which restarts the collector.
+
+![The form for a new host, with one field for its name.](/add-host.png)
+
+The hub shows a token once, with two commands. Run the first on the host and paste the token when it asks. Then run the second, which restarts the collector.
+
+![The two commands to run on the host.](/commands.png)
 
 Within a minute the host shows as Reporting on the Hosts page. If it doesn't, read what the collector says:
 
@@ -43,3 +47,5 @@ These need nothing installed.
 5. Save.
 
 The first reading takes a few seconds.
+
+![The form to add a system: its kind, name, address and key, and the Test connection button.](/add-system.png)

@@ -13,6 +13,11 @@ on:
       - "docs/images/**"
       - "assets/**"
       - ".github/workflows/site.yml"
+  # New screenshots are committed by the Screenshots workflow. A push made with GITHUB_TOKEN starts no other workflow, so wait for that one.
+  workflow_run:
+    workflows: [Screenshots]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,9 +30,12 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main                     # with the screenshots just committed
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"

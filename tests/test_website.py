@@ -39,7 +39,7 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        self.links += [a[k] for k in ("href", "src") if a.get(k)]
+        self.links += [a[k] for k in ("href", "src", "srcset") if a.get(k)]
         self.ids += [a["id"]] if a.get("id") else []
         self.images += [a] if tag == "img" else []
 
@@ -75,6 +75,14 @@ def test_pictures_have_a_description_or_are_marked_as_decoration(site):
     for name, page in site[1].items():
         for img in page.images:
             assert "alt" in img, name
+    assert sum("shot" in t for t in (p.read_text() for p in (site[0] / "start").rglob("index.html"))) >= 4      # people want to see it
+
+
+def test_every_picture_is_used_and_has_one_for_the_phone(site):
+    names = {f.stem for f in build.PICTURES.glob("*.png")}
+    assert {n for n in names if not n.endswith("-phone")} == {n.removesuffix("-phone") for n in names if n.endswith("-phone")}
+    used = " ".join(x for p in site[1].values() for x in p.links)
+    assert not [n for n in names if not n.endswith("-phone") and f"{n}.png" not in used]
 
 
 def test_every_explanation_of_the_app_is_on_a_page():

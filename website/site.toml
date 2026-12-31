@@ -5,7 +5,6 @@ tagline = "Logs you can understand, and guidance on how to fix what they show."
 about = "DaemonSight collects the logs of your servers, firewall and containers in one place, says in plain words what a problem means, and lists the steps to fix it."
 address = "https://bradbrownjr.github.io/daemonsight"
 repo = "https://github.com/bradbrownjr/daemonsight"
-pictures = ["problems.png", "problems-phone.png", "social-preview.png"]
 
 [[nav]]
 title = "Start here"

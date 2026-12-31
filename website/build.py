@@ -36,8 +36,22 @@ _COMMAND = re.compile(r"(?<=: )((?:sudo|docker|journalctl|ss|ping|getent|openssl
 _ADDRESS = re.compile(r"https://[^\s<]+[^\s<.,;:)]")
 _LINK = re.compile(r'(href|src|srcset)="/([^"]*)"')
 
-# A picture of a wide page can't be read on a phone, so each has a second one taken there.
-_PHONE = re.compile(r'(<img [^>]*src="(/static/[a-z-]+)\.png"[^>]*>)')
+PICTURES = ROOT / "docs" / "images" / "site"          # made by scripts/site_pictures.py
+_PICTURE = re.compile(r'<p><img alt="([^"]*)" src="/([a-z-]+)\.png"\s*/?></p>')
+
+
+def _size(path: Path) -> tuple[int, int]:
+    """Width and height on the page. PNG has them in its first bytes (W3C PNG, 11.2.2 IHDR); the pictures have twice the pixels."""
+    head = path.read_bytes()[:24]
+    return int.from_bytes(head[16:20]) // 2, int.from_bytes(head[20:24]) // 2
+
+
+def picture(name: str, alt: str, first: bool = False) -> Markup:
+    """One card of the app. A picture of a wide page can't be read on a phone, so each has a second one taken there.
+    `first`: it is in sight when the page opens, so it isn't left for later."""
+    (w, h), (pw, ph) = _size(PICTURES / f"{name}.png"), _size(PICTURES / f"{name}-phone.png")
+    return Markup('<a class="shot" href="/static/{n}.png"><picture><source media="(max-width: 40rem)" srcset="/static/{n}-phone.png" width="{pw}" height="{ph}">'
+                  '<img src="/static/{n}.png" alt="{alt}" width="{w}" height="{h}"{lazy}></picture></a>').format(n=name, alt=alt, w=w, h=h, pw=pw, ph=ph, lazy=Markup("" if first else ' loading="lazy"'))
 
 
 def plain(text: str) -> str:
@@ -87,7 +101,7 @@ def read_page(path: Path) -> dict:
     where = path.relative_to(HERE / "pages").with_suffix("").as_posix().removesuffix("index").strip("/")
     md = markdown.Markdown(extensions=["fenced_code", "toc", "admonition"], output_format="html")
     return {"url": f"/{where}/", "title": meta["title"], "short": meta.get("short", meta["title"]), "summary": meta["summary"],
-            "body": Markup(_PHONE.sub(r'<picture><source media="(max-width: 40rem)" srcset="\2-phone.png">\1</picture>', md.convert(body))), "kind": "guide"}
+            "body": Markup(_PICTURE.sub(lambda m: picture(m[2], html.unescape(m[1])), md.convert(body))), "kind": "guide"}
 
 
 def relative(page: str, text: str) -> str:
@@ -99,6 +113,7 @@ def relative(page: str, text: str) -> str:
 def build(out: Path) -> list[dict]:
     site = tomllib.loads((HERE / "site.toml").read_text())
     env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
+    env.globals["picture"] = picture
     fixes = fix_pages()
     pages = {p["url"]: p for p in [*(read_page(f) for f in sorted((HERE / "pages").rglob("*.md"))), *fixes]}
     nav = [{"title": s["title"], "pages": [pages[u] for u in s["pages"]] + (fixes if s.get("fixes") else [])} for s in site["nav"]]
@@ -110,8 +125,9 @@ def build(out: Path) -> list[dict]:
     shutil.copytree(HERE / "static", out / "static")
     for name in ("logo-256.png", "logo-dark-256.png", "favicon.ico"):
         shutil.copy(ROOT / "assets" / name, out / "static" / name)
-    for name in site["pictures"]:
-        shutil.copy(ROOT / "docs" / "images" / name, out / "static" / name)
+    shutil.copy(ROOT / "docs" / "images" / "social-preview.png", out / "static")
+    for f in PICTURES.glob("*.png"):
+        shutil.copy(f, out / "static")
 
     def write(url: str, template: str, file: str = "index.html", **more) -> None:
         text = env.get_template(template).render(site=site, nav=nav, fixes=fixes, url=url, **more)

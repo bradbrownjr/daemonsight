@@ -8,6 +8,7 @@ on:
     paths:
       - "src/daemonsight/web/**"
       - "scripts/screenshots.py"
+      - "scripts/site_pictures.py"
       - ".github/workflows/screenshots.yml"
   workflow_dispatch:
 
