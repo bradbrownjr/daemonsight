@@ -402,3 +402,10 @@ def test_hub_chores_keep_the_averages(conn, hub_cfg):  # noqa: F811
         t.cancel()
     asyncio.run(once())
     assert conn.execute("SELECT count(*) FROM usage").fetchone()[0] == 2
+
+
+async def test_the_first_reading_after_a_start_is_no_peak():
+    src = system.SystemSource()
+    first, second = await src.collect(), await src.collect()
+    assert "cpu.percent" not in src.metrics(first) and "mem.percent" in src.metrics(first)
+    assert "cpu.percent" in src.metrics(second)
