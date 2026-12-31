@@ -23,7 +23,12 @@
    "blockbogons": "1"
   },
   "is_physical": true,
-  "macaddr": "02:00:00:00:00:01"
+  "macaddr": "02:00:00:00:00:01",
+  "statistics": {
+   "bytes received": "1000000",
+   "bytes transmitted": "200000",
+   "input errors": "0"
+  }
  },
  {
   "identifier": "lan",
@@ -47,7 +52,12 @@
    "blockbogons": "1"
   },
   "is_physical": true,
-  "macaddr": "02:00:00:00:00:01"
+  "macaddr": "02:00:00:00:00:01",
+  "statistics": {
+   "bytes received": "2000000",
+   "bytes transmitted": "400000",
+   "input errors": "0"
+  }
  },
  {
   "identifier": "opt1",
@@ -71,7 +81,12 @@
    "blockbogons": "1"
   },
   "is_physical": true,
-  "macaddr": "02:00:00:00:00:01"
+  "macaddr": "02:00:00:00:00:01",
+  "statistics": {
+   "bytes received": "3000000",
+   "bytes transmitted": "600000",
+   "input errors": "0"
+  }
  },
  {
   "identifier": "opt2",
@@ -95,7 +110,12 @@
    "blockbogons": "1"
   },
   "is_physical": true,
-  "macaddr": "02:00:00:00:00:01"
+  "macaddr": "02:00:00:00:00:01",
+  "statistics": {
+   "bytes received": "4000000",
+   "bytes transmitted": "800000",
+   "input errors": "0"
+  }
  },
  {
   "identifier": "opt3",
@@ -121,7 +141,12 @@
    "blockbogons": "1"
   },
   "is_physical": true,
-  "macaddr": "02:00:00:00:00:01"
+  "macaddr": "02:00:00:00:00:01",
+  "statistics": {
+   "bytes received": "5000000",
+   "bytes transmitted": "1000000",
+   "input errors": "0"
+  }
  },
  {
   "identifier": "",
@@ -134,7 +159,12 @@
   "gateways": [],
   "ipv4": [],
   "ipv6": [],
-  "config": {}
+  "config": {},
+  "statistics": {
+   "bytes received": "6000000",
+   "bytes transmitted": "1200000",
+   "input errors": "0"
+  }
  },
  {
   "identifier": "",
@@ -147,6 +177,11 @@
   "gateways": [],
   "ipv4": [],
   "ipv6": [],
-  "config": {}
+  "config": {},
+  "statistics": {
+   "bytes received": "7000000",
+   "bytes transmitted": "1400000",
+   "input errors": "0"
+  }
  }
 ]

@@ -48,6 +48,8 @@ def seed(conn, cve_path, host):
     """One row of everything a host can have, in every table removal clears."""
     conn.execute("INSERT INTO snapshots (host, source, taken_at, ok, data) VALUES (?, 'system', 1, 1, '{}')", (host,))
     conn.execute("INSERT INTO metrics (host, ts, name, value) VALUES (?, 1, 'cpu.percent', 3)", (host,))
+    conn.execute("INSERT INTO usage (host, name, step, ts, avg, high, n) VALUES (?, 'cpu.percent', 3600, 0, 3, 3, 1)", (host,))
+    conn.execute("INSERT INTO usage_top (host, step, ts, name, cpu, mem, n) VALUES (?, 3600, 0, '', 1, 1, 1)", (host,))
     conn.execute("INSERT INTO findings (host, rule, key, severity, title, detail, first_seen, last_seen) "
                  "VALUES (?, 'r', 'k', 'low', 't', 'd', 1, 1)", (host,))
     conn.execute("INSERT INTO events (host, ts, kind, title) VALUES (?, 1, 'x', 'e')", (host,))
@@ -216,7 +218,7 @@ def test_remove_deletes_exactly_what_is_listed(c, conn, hub_cfg):
     seed(conn, path, "web1")
     seed(conn, path, "web2")
     page = c.get("/hosts/web1/manage/remove").text
-    for label in ("Snapshots", "Metric points", "Findings", "Events", "Accepted findings", "SSH keys and root rights seen", "CVE matches", "Upload token"):
+    for label in ("Snapshots", "Metric points", "Usage averages", "Containers in the usage history", "Findings", "Events", "Accepted findings", "SSH keys and root rights seen", "CVE matches", "Upload token"):
         assert label in page
     before_other = rows(conn, path, "web2")
     assert c.post("/hosts/web1/remove", data={"confirm": "web1"}, headers=CROSS).status_code == 403
@@ -233,7 +235,7 @@ def test_remove_deletes_exactly_what_is_listed(c, conn, hub_cfg):
     assert "Host removed: web1" in titles(conn)
     # the tables it clears are the ones the page lists, plus the CVE matches
     assert [l for l, _ in hub.data_counts(conn, "web2", path)] == [
-        "Snapshots", "Metric points", "Findings", "Events", "Accepted findings", "SSH keys and root rights seen", "CVE matches"]
+        "Snapshots", "Metric points", "Usage averages", "Containers in the usage history", "Findings", "Events", "Accepted findings", "SSH keys and root rights seen", "CVE matches"]
 
 
 def test_remove_without_a_cve_db(c, conn, hub_cfg):

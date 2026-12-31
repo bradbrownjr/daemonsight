@@ -66,7 +66,7 @@ capabilities each source needs is listed under "To verify".
 
 | Area | Source | Interval | Notes |
 |------|--------|----------|-------|
-| CPU, memory, disk, network | psutil: `cpu_percent`, `virtual_memory`, `disk_usage`, `net_io_counters(pernic=True)` | 15 s | Kept as time series. |
+| CPU, memory, disk, network | psutil: `cpu_percent`, `virtual_memory`, `disk_usage`, `net_io_counters(pernic=True)`. In a container, CPU and memory from its cgroup | 15 s | Kept as time series. |
 | Operating system | `/etc/os-release`: `PRETTY_NAME`, `ID`, `ID_LIKE`, `VERSION_ID`, `VERSION_CODENAME`; `platform.release()` for the kernel; release dates from the distro-info-data CSVs | 15 s (with the system snapshot) | The snapshot carries `os`, `os_id`, `os_like`, `version_id`, `version_codename` and `kernel`. Only Debian, Ubuntu and Fedora are judged (Fedora's dates are in `data/fedora/fedora.csv`, from endoflife.date, MIT licence, see its README); Raspberry Pi OS (`raspbian`) is looked up as Debian by codename. Any other ID has no support status and raises no finding. `/usr/share/distro-info/<distro>.csv` is read first when it has the release (it is newer where the `distro-info-data` package is installed); otherwise the copy bundled in `src/daemonsight/data/distro-info/` is used (ISC licence, see its README). Dates are judged against today when a finding is evaluated. [14] |
 | systemd services | D-Bus `org.freedesktop.systemd1.Manager.ListUnits`; per unit `ActiveState`, `SubState`, `ActiveEnterTimestamp`; per service `NRestarts`, `MemoryCurrent`, `CPUUsageNSec` | 30 s | systemd docs: read access is granted to all clients, so this source needs no privilege. [1] |
 | Listening ports | `psutil.net_connections()` (fd, family, type, laddr, raddr, status, pid), or `/proc/net/{tcp,tcp6,udp,udp6}` plus socket inodes | 60 s | PID → owner via `/proc/<pid>/cgroup`: a systemd unit, or `docker-<id>.scope` for a container. Per process it also records the command line (secrets masked, cut to 400 characters), the executable, the user and the start time. [2] |
@@ -399,7 +399,8 @@ precedence").
 - `events`: changes worth showing in "Recent changes": a new port, a ban spike, a unit going down. Events are per host (`host` is NOT NULL and every list filters by it). A change that belongs to no host, a setting changed on the hub, is stored with the reserved host `""` (`db.HUB_HOST`), which no host id can equal (`hub.HOST_RE` needs at least one character). They show under "Recent hub changes" on the hub's Hosts page and on the Settings page, never under a host. The same retention applies to them. This reuses the one events table and its pruning, instead of a second log with its own retention and display code.
 - `findings.deadline_days` (schema version 12): the remediation timeline in days (CISA BOD 26-04) of a `cve.package`, `docker.image_cves` or `opnsense.updates` finding, counted from `first_seen`; NULL when the finding has none. Used by the alert channels' deadline reminders and the digests' overdue list.
 - `notify_channels`, `notify_seen`, `notify_events` (schema version 12): the alert channels, what each has been told about each open finding, and the outbox. Hub only; see "Alerts, digests and reports (phase 4)". A channel's secret is a file, not a row: `<data>/notify/<id>.secret`, mode 0600 in a 0700 folder.
-- `metrics`: ts, name, value. Raw points for `[retention] metrics_hours`. Longer history as 5-minute averages is planned with the charts (phase 4).
+- `metrics`: ts, name, value. Raw points for `[retention] metrics_hours`.
+- `usage` and `usage_top` (schema version 16): averages of the points, and the containers that used the most. Hub only; see "Usage over time".
 
 Backups (`backup.py`): one owner-only `.tar.gz` with a consistent copy of
 the database (SQLite's online backup API, so the writer keeps running), the
@@ -2074,8 +2075,8 @@ matched by a pattern of the same file.
 
 | Source (snapshot) | Privilege | Endpoints (all GET) | ACL pattern | Kept | Cadence |
 |-------------------|-----------|---------------------|-------------|------|---------|
-| `opnsense_system` | Lobby: Dashboard | `/api/diagnostics/system/system_resources`, `system_disk`, `system_temperature` | `api/diagnostics/system/system_*` | Memory use, each mount's use, sensor temperatures | `interval` |
-| `opnsense_interfaces` | Status: Interfaces | `/api/interfaces/overview/export` | `api/interfaces/overview/*` | Identifier, label, device, status, addresses, upstream gateways | `interval` |
+| `opnsense_system` | Lobby: Dashboard | `/api/diagnostics/system/system_resources`, `system_disk`, `system_temperature`; `/api/diagnostics/cpu_usage/stream` for three seconds | `api/diagnostics/system/system_*`, `api/diagnostics/cpu_usage/*` | CPU and memory use, each mount's use, sensor temperatures | `interval` |
+| `opnsense_interfaces` | Status: Interfaces | `/api/interfaces/overview/export` | `api/interfaces/overview/*` | Identifier, label, device, status, addresses, upstream gateways, bytes in and out | `interval` |
 | `opnsense_gateways` | System: Gateways | `/api/routes/gateway/status` | `api/routes/gateway/status` | Name, address, state, loss, round trip, monitor address | `interval` |
 | `opnsense_wireguard` | VPN: WireGuard: Status | `/api/wireguard/service/show` | `api/wireguard/service/*` | Instances, peers, last handshake, traffic, keepalive; public keys cut to 8 characters | `interval` |
 | `opnsense_services` | Status: Services | `/api/core/service/search` | `api/core/service/*` | Which enabled services run | `interval` |
@@ -3046,8 +3047,8 @@ not included.
 
 No findings come from these readings. A threshold such as "a container is using
 most of a core for an hour" needs history, not one sample a minute earlier; it
-comes with the history charts (phase 4, "History charts and drill-down").
-Until then the readings are shown, not judged.
+is planned (see "History charts and drill-down"). Until then the readings are
+shown, not judged. The Usage page has the history (see "Usage over time").
 
 Cost, measured against a large Unraid server (about a hundred containers; one
 Python process on the same machine, the median of 8 samples after a warm-up):
@@ -4021,18 +4022,55 @@ third of a second.
 - When the retention settings drop older rows, the page says from which day on
   the numbers are too low.
 
+## Usage over time
+
+The Usage page (`web/usage_views.py`) draws CPU, memory, disk and network for all
+systems side by side, or one system with its busiest times. The numbers come
+from `usage.py`, which runs on the hub once a minute.
+
+- **Averages.** `usage` has the average and the highest point of each 10 minutes
+  (kept 31 days) and each hour (`[retention] usage_days`, 365 by default). A time
+  is worked out again when a late upload adds points to it, and never from
+  fewer points than before, so pruning can't change it. Only `cpu.percent`,
+  `mem.percent`, `disk.*` and `net.*` are kept this way.
+- **The chart's step** follows from the time shown, for at most 370 points: 10
+  minutes for two days, a day for a year. The peak in each step is shaded, so a
+  short spike still shows. The network charts have the scale of the averages,
+  because one burst would flatten everything else.
+- **A container's own use.** psutil reads `/proc`, which in an LXC container
+  without lxcfs shows the whole server. In a container (by `systemd-detect-virt`)
+  the collector reads `cpu.stat`, `cpu.max`, `memory.current`, `memory.max` and
+  `memory.stat` of its own cgroup [115]. Memory leaves out `inactive_file`, as
+  `docker stats` does [116]. The load average is left out: it counts the server's
+  processes. A limit set outside the container's namespace is not visible in it.
+  A container without a memory limit can still run out when its server does, so
+  `sys.memory` also watches the server's figure for those.
+- **Older collectors** send the server's figures for a container. Those are not
+  averaged: a container counts from the first snapshot with `own`.
+- **Unraid.** The speed of an interface is the difference between two readings of
+  its byte counters (`metrics { network }`, in the API since 4.35.0 [117]). The
+  query took five seconds on a server with 70 interfaces, so it runs every five
+  minutes. Only `br`, `bond`, `eth` and `wlan` interfaces are kept.
+- **OPNsense.** Traffic is worked out the same way, from the counters in the
+  interface list. CPU exists only as a stream of server-sent events for the
+  dashboard, under the privilege the hub already uses. The hub takes three
+  events a poll and hangs up. The first is left out: it is `iostat`'s average
+  since the start [118].
+- **Containers behind a busy time.** `usage_top` adds up each reading of an Unraid
+  server's containers, as a share of the whole server. When the 10 minutes are
+  over, the eight largest by CPU and by memory stay, and the sum of all. What
+  the server used beyond that sum is shown as well, so a busy virtual machine
+  isn't blamed on a container.
+- **Busiest times** are the 10 minutes with an average CPU of 85% or more. Two
+  with one quiet step between them are one. Beyond 31 days they are hours.
+
 ## History charts and drill-down (planned)
 
-The Logs page has its charts (see "Charts of the logs"), and the History page
-those of findings and events (see "Findings and events over time"). Next, in
-this order:
-
-1. **CPU, memory, disk and network** for each host, with averages kept longer
-   than the raw points.
-2. **What was using it,** below. This needs new collectors.
-
-Phase 4 charts for CPU, memory, disk and traffic, where clicking a point
-shows what was using it at that moment.
+The Logs page has its charts (see "Charts of the logs"), the History page those
+of findings and events (see "Findings and events over time"), and the Usage page
+those of CPU, memory, disk and network (see "Usage over time"), with the
+containers of an Unraid server behind each busy time. What is left is the same
+for the other systems, which needs new collectors:
 
 | Chart | Drill-down | From |
 |---|---|---|
@@ -4046,8 +4084,8 @@ Each drill-down row links to its row on Services. The samples get their own
 retention setting.
 
 For a system read from Unraid, per-container CPU and memory already arrive each
-poll (`unraid_stats`, see "Container CPU and memory" under Unraid), but only the
-latest sample is kept and nothing is judged. The history and the thresholds
+poll (`unraid_stats`, see "Container CPU and memory" under Unraid) and the Usage
+page keeps the largest, but nothing is judged. Thresholds
 (for example, a container above most of a core for an hour, or close to its
 memory limit) belong here, not in the Unraid rules, because one sample a minute
 cannot tell a spike from a steady load.
@@ -4220,3 +4258,7 @@ The collector must stay light:
 112. Docker, "Configure logging drivers" ("By default, no log-rotation is performed"; existing containers keep the old setting) and "JSON File logging driver" (`max-size` "Defaults to -1 (unlimited)"), read 2026-12-30: https://docs.docker.com/engine/logging/configure/ ; https://docs.docker.com/engine/logging/drivers/json-file/
 113. NVD, CVE API 2.0 (`sourceIdentifier`, `keywordSearch`, `resultsPerPage` up to 2,000): https://nvd.nist.gov/developers/vulnerabilities ; rate limits, the 6-second pause and the notice to show: https://nvd.nist.gov/developers/start-here , read 2026-12-30
 114. aiounifi, the system information model (`console_display_version`, `ubnt_device_type`): https://github.com/Kane610/aiounifi/blob/master/aiounifi/models/system_information.py , read 2026-12-30. Ubiquiti does not document this endpoint
+115. Linux kernel, Control Group v2 (`cpu.stat`, `cpu.max`, `memory.current`, `memory.max`, `memory.stat`), read 2026-12-31: https://docs.kernel.org/admin-guide/cgroup-v2.html
+116. Docker CLI, `cli/command/container/stats_helpers.go` (`calculateMemUsageUnixNoCache`), read 2026-12-31: https://github.com/docker/cli
+117. Unraid API, `api/CHANGELOG.md` (4.35.0, "Add read-only network metrics API") and `api/generated-schema.graphql` (`NetworkMetrics`), read 2026-12-31: https://github.com/unraid/api
+118. OPNsense core, `CpuUsageController.php`, `scripts/system/cpu.py` (`iostat -w 1 cpu`) and `Core/ACL/ACL.xml` ("Lobby: Dashboard"), read 2026-12-31: https://github.com/opnsense/core

@@ -22,12 +22,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan
+from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan, usage
 from ..config import Config
 from ..logs import JOURNAL_TYPE, journal
 from ..remote.client import Net
 from ..notify import channels as notify_channels, schedule
-from . import access_views, github_views, history, image_views, log_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, views
+from . import access_views, github_views, history, image_views, log_views, notify_routes, opnsense_views, report, sections, unifi_views, unraid_views, usage_views, views
 from .auth import PasswordStore, RateLimiter
 
 log = logging.getLogger("daemonsight.auth")
@@ -565,6 +565,20 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                     own.close()
             return render(request, "history.html", {"page": "history", "v": await asyncio.to_thread(read)})
 
+        @app.get("/usage", response_class=HTMLResponse)
+        async def usage_page(request: Request):
+            """CPU, memory, disk and network over time, read in a thread like the history."""
+            require_login(request)
+            q = dict(request.query_params)
+
+            def read():
+                own = db.connect_reader(cfg.db_path)
+                try:
+                    return usage_views.page(cfg, own, q, time.time(), log_views.state(app, cfg) if cfg.logs.enabled else None)
+                finally:
+                    own.close()
+            return render(request, "usage.html", {"page": "usage", "v": await asyncio.to_thread(read)})
+
         @app.get("/partials/hosts", response_class=HTMLResponse)
         async def hosts_partial(request: Request):
             require_login(request)
@@ -704,9 +718,12 @@ async def _hub_chores(conn, cfg: Config, config_file: Path | None) -> None:
         try:
             live = settings.effective(cfg, conn)
             hub.check_silent(conn, now, home_items=live.home.addresses)
+            usage.roll(conn)                          # before the points it needs are pruned
+            usage.trim_containers(conn, now)
             if now - last_prune > 3600:
                 r = live.retention
                 db.prune(conn, now, live.metrics_hours, r.events_days, r.resolved_findings_days)
+                usage.prune(conn, now, r.usage_days)
                 last_prune = now
             if config_file is not None:
                 from .. import backup

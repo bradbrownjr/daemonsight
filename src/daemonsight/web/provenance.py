@@ -252,6 +252,10 @@ def section(source: str, cfg: Config, extra: dict | None = None) -> dict:
     if source == "system":
         entries = [cmd("Load", "uptime"), cmd("Memory", "free -h"), cmd("Disks", "df -h"),
                    cmd("Traffic per interface", "ip -s link")]
+        if extra.get("own"):
+            entries[:2] = [plain("In a container", "CPU and memory are what the container itself uses, from its control group. uptime and free show the whole server"),
+                           cmd("CPU time used, in microseconds", "grep usage_usec /sys/fs/cgroup/cpu.stat"),
+                           cmd("Memory in use, with file cache", "cat /sys/fs/cgroup/memory.current")]
     elif source == "systemd":
         entries = [cmd("Running services", "systemctl list-units --type=service"),
                    cmd("Failed units", "systemctl --failed")]
@@ -579,12 +583,12 @@ def finding(rule: str, link_href: str | None) -> dict:
 UNRAID_TITLE = {
     "unraid_system": "System", "unraid_array": "Array and parity", "unraid_disks": "Disks (SMART)",
     "unraid_docker": "Containers", "unraid_folders": "Docker folders", "unraid_vms": "Virtual machines", "unraid_notifications": "Notifications",
-    "unraid_ups": "UPS", "unraid_stats": "Container CPU and memory",
+    "unraid_ups": "UPS", "unraid_stats": "Container CPU and memory", "unraid_network": "Network traffic",
 }
 UNRAID_UI = {
     "unraid_system": "Dashboard", "unraid_array": "Main, Array Operation", "unraid_disks": "Main, click a disk, SMART",
     "unraid_docker": "Docker", "unraid_folders": "Docker (the folders you arranged)", "unraid_vms": "VMs", "unraid_notifications": "the bell icon in the header",
-    "unraid_ups": "Settings, UPS Settings",
+    "unraid_ups": "Settings, UPS Settings", "unraid_network": "Dashboard, Interface",
     "unraid_stats": "Docker, Advanced View, the CPU & Memory load column",
 }
 
@@ -822,7 +826,7 @@ def opnsense_section(source: str, url: str | None = None, interval: int = 60) ->
                         "text": url + opnsense.UI_PATH[source]})
     for path in paths:
         entries.append(text("The same read-only request, with the key in $KEY and the secret in $SECRET",
-                            f"curl -s -u \"$KEY:$SECRET\" {q((url or 'https://FIREWALL') + path)}"))
+                            f"curl -s -u \"$KEY:$SECRET\" {q((url or 'https://FIREWALL') + path)}" + (" --max-time 4" if path.endswith("/stream") else "")))
     if url:
         entries.append(plain("curl and a self-signed certificate", "add --cacert with the certificate you pinned, or -k on a network you trust"))
     return {"title": src.title, "read": "OPNsense REST API, GET only: " + ", ".join(paths), "entries": entries}

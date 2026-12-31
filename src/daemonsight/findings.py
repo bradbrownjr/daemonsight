@@ -185,13 +185,13 @@ def sys_disk(snaps, cfg: Config, ctx) -> list[Finding]:
 
 
 def sys_memory(snaps, cfg: Config, ctx) -> list[Finding]:
-    avg = ctx.get("mem_avg")
-    if avg is None:
+    avg, server = ctx.get("mem_avg"), ctx.get("server_mem_avg")
+    limit, mins = cfg.thresholds.memory_percent, cfg.thresholds.memory_minutes
+    if avg is None or avg < limit:
+        if server is not None and server >= limit:      # a container without a limit runs out when its server does
+            return [Finding("sys.memory", "mem", "medium", f"Memory of the server this container runs on has averaged {server:.0f}% for {mins} minutes",
+                            f"Threshold is {limit:.0f}%. The container itself has no limit, so it can run out when the server does.", "/#system", basis="server")]
         return []
-    limit = cfg.thresholds.memory_percent
-    if avg < limit:
-        return []
-    mins = cfg.thresholds.memory_minutes
     return [Finding("sys.memory", "mem", "medium", f"Memory has averaged {avg:.0f}% for {mins} minutes",
                     f"Threshold is {limit:.0f}%.", "/#system", basis="mem")]
 

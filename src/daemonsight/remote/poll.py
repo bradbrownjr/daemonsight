@@ -41,7 +41,7 @@ import json
 import logging
 import time
 
-from .. import db, home, settings
+from .. import db, home, settings, usage
 from ..config import Config
 from ..findings import Finding
 from . import container_watch, crowdsec, devices, docker_images, docker_storage, github, github_rules, opnsense, release, roles, store, unifi, unraid
@@ -90,6 +90,14 @@ def _put_source(conn, host: str, source: str, now: float, ok: bool, error: str |
         old = db.get_snapshot(conn, host, source)
         data = old.data if old else None
     db.put_snapshot(conn, host, source, now, ok, error, data)
+
+
+def _add_traffic(conn, host: str, source: str, results: dict, now: float) -> None:
+    """Points for the speed of each interface since the last reading, from its byte counters. Before the new reading is stored."""
+    got, old = results.get(source), db.get_snapshot(conn, host, source)
+    if got and got[0] and got[2] and old and old.ok and old.data:
+        now_ = {"interfaces": [i for i in got[2].get("interfaces") or [] if i.get("name") and i.get("assigned", True) and i.get("id") != "lo0"]}
+        db.add_metrics(conn, host, now, usage.rates(old.data, now_, now - old.taken_at))
 
 
 def open_findings(conn, host: str, prefixes: tuple[str, ...]) -> dict:
@@ -415,6 +423,11 @@ async def poll_one(conn, cfg: Config, row, net: Net, now: float | None = None) -
     current = store.get(conn, host)
     if current is None or not current["enabled"]:   # removed or disabled while we waited
         return
+    _add_traffic(conn, host, "unraid_network", results, now)
+    array = results.get("unraid_array")
+    if array and array[0]:
+        db.add_metrics(conn, host, now, {"disk.array.percent": array[2]["capacity"].get("percent"),
+                                         **{f"disk.{d['name']}.percent": d["percent"] for d in array[2]["disks"] if d["kind"] in ("data", "cache") and d["name"]}})
     for source, (ok, error, data) in results.items():
         _put_source(conn, host, source, now, ok, error, data)
     fresh = results.get("unraid_system")
@@ -422,6 +435,9 @@ async def poll_one(conn, cfg: Config, row, net: Net, now: float | None = None) -
         system = fresh[2]
         db.add_metrics(conn, host, now, {"cpu.percent": system["cpu"].get("percent"),
                                          "mem.percent": system["memory"].get("percent")})
+        used = results.get(unraid.STATS)
+        if used and used[0] and used[2]:
+            usage.add_containers(conn, host, now, used[2]["containers"], system["cpu"].get("threads"))
     else:
         old = db.get_snapshot(conn, host, "unraid_system")
         system = old.data if old else None
@@ -487,11 +503,14 @@ async def poll_opnsense(conn, cfg: Config, row, net: Net, now: float) -> None:
         old = db.get_snapshot(conn, host, "opnsense_firmware")
         was = (old.data or {}).get("pending_since") if old and old.data else None
         fw[2]["pending_since"] = (was or now) if fw[2].get("count") else None
+    _add_traffic(conn, host, "opnsense_interfaces", results, now)
     for name, (ok, error, data) in results.items():
         _put_source(conn, host, name, now, ok, error, data)
     snaps = db.get_snapshots(conn, host)
     if "opnsense_system" in results and results["opnsense_system"][0] and results["opnsense_system"][2].get("memory"):
-        db.add_metrics(conn, host, now, {"mem.percent": results["opnsense_system"][2]["memory"].get("percent")})
+        system = results["opnsense_system"][2]
+        db.add_metrics(conn, host, now, {"cpu.percent": (system.get("cpu") or {}).get("percent"), "mem.percent": system["memory"].get("percent"),
+                                         **{f"disk.{d['mount']}.percent": d["percent"] for d in system["disks"] if d["type"] not in ("tmpfs", "devfs", "msdosfs") and d["mount"]}})
     fwd = snaps.get("opnsense_firmware")
     version = fwd.data.get("version") if fwd and fwd.data and fwd.data.get("available") is not False else None
     _record_success(conn, current, now, {"version": version}, cfg)

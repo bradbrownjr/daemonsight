@@ -555,5 +555,24 @@ a.ds-rank:hover { color: inherit; text-decoration: none; background: var(--tblr-
 }
 @media (hover: none) { .ds-mouse { display: none; } }
 @media print { .ds-chart-tip { display: none; } }
+/* The Usage page. The drawing is stretched to the card's width, so its lines keep their thickness by not scaling. */
+.ds-line { fill: none; stroke: var(--ds-bar); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ds-area { fill: var(--ds-bar); opacity: .28; }
+.ds-stretch { display: block; overflow: visible; }
+.ds-use { touch-action: pan-y; outline: none; }
+.ds-use:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: 2px; }
+.ds-use-now { stroke: var(--tblr-body-color); opacity: .5; }
+.ds-use-sel { fill: var(--tblr-secondary); opacity: .22; }
+.ds-mark { fill: var(--ds-bar-bad); }
+.ds-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem 2rem; margin-top: .75rem; }
+.ds-pair .ds-chart { margin: 0; }
+@media (min-width: 992px) { .ds-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ds-systems td { width: 22%; vertical-align: top; }
+.ds-systems td:first-child { width: 12%; }
+.ds-systems svg { margin-top: .5rem; }
+@media (min-width: 992px) { .ds-used { white-space: nowrap; max-width: 20rem; overflow: hidden; text-overflow: ellipsis; } }
+.ds-cell-n { font-size: 1.25rem; font-weight: 600; }
+.ds-disks td:nth-child(4) { width: 45%; }
+@media (max-width: 767.98px) { .ds-systems td, .ds-systems td:first-child, .ds-disks td:nth-child(4) { width: auto; } .ds-systems td[data-label] { display: block; } }
 /* Every click in the charts lands here, so a flash each time would only distract. */
 #activity.ds-flash, .ds-calm.ds-flash { animation: none; }

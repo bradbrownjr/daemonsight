@@ -563,6 +563,39 @@ class Rest:
         except ValueError:
             raise RemoteError("http", f"The reply for {path} was not JSON.", path) from None
 
+    async def events(self, path: str, want: int, seconds: float = 8) -> list[dict]:
+        """GET a stream of server-sent events, take the first `want` that hold a JSON object, and hang up. Fewer when the
+        time is up. The same allowlist, method and errors as `get`."""
+        self.check_allowed(path)
+        out: list[dict] = []
+        try:
+            async with asyncio.timeout(seconds):
+                async with self._http.stream("GET", self.base + path, headers={**self._headers, "Accept": "text/event-stream"}) as r:
+                    if r.status_code != 200:
+                        kind = {401: "auth", 403: "forbidden", 404: "missing"}.get(r.status_code, "http")
+                        raise RemoteError(kind, f"The {self._noun} answered HTTP {r.status_code} for {path}.", path)
+                    rest, size = "", 0
+                    async for chunk in r.aiter_text():
+                        size += len(chunk)
+                        if size > 65536:
+                            break
+                        *lines, rest = (rest + chunk).split("\n")
+                        for line in lines:
+                            if line.startswith("data:"):
+                                try:
+                                    got = json.loads(line[5:])
+                                except ValueError:
+                                    continue
+                                if isinstance(got, dict):
+                                    out.append(got)
+                        if len(out) >= want:
+                            break
+        except TimeoutError:
+            pass
+        except httpx.HTTPError as exc:
+            raise self._transport_error(exc, path) from None
+        return out[:want]
+
     def _transport_error(self, exc: httpx.HTTPError, path: str) -> RemoteError:
         text = scrub(str(exc), self._key, self._secret)
         clip = "".join(c for c in text[:200] if c.isprintable())

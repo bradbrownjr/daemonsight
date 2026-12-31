@@ -395,7 +395,7 @@ def add_host(conn, host_id: str) -> str:
 
 
 # Tables with a `host` column in the hub's database; removing a host deletes its rows from each.
-PURGE_TABLES = ("snapshots", "metrics", "findings", "events", "accepted", "access_seen")
+PURGE_TABLES = ("snapshots", "metrics", "usage", "usage_top", "findings", "events", "accepted", "access_seen")
 
 
 def revoke_host(conn, host_id: str, purge: bool = False, data_dir=None, cve_path=None) -> bool:
@@ -406,7 +406,7 @@ def revoke_host(conn, host_id: str, purge: bool = False, data_dir=None, cve_path
     if remote_store.get(conn, host_id) is not None:
         return remote_store.remove(conn, data_dir, host_id, purge=purge)
     gone = conn.execute("DELETE FROM hosts WHERE id = ?", (host_id,)).rowcount > 0
-    db.delete_meta(conn, f"journal.{host_id}")       # the name used again starts with its journal off
+    db.delete_meta(conn, f"journal.{host_id}", f"usage.own.{host_id}")       # the name used again starts with its journal off
     if purge:
         for table in PURGE_TABLES:
             conn.execute(f"DELETE FROM {table} WHERE host = ?", (host_id,))  # noqa: S608 (fixed names)
@@ -431,7 +431,7 @@ def forget_cves(cve_path, host_id: str) -> int:
 
 def data_counts(conn, host_id: str, cve_path=None) -> list[tuple[str, int]]:
     """What removing a host deletes, as (label, rows): the tables `revoke_host(purge=True)` clears."""
-    labels = {"snapshots": "Snapshots", "metrics": "Metric points", "findings": "Findings",
+    labels = {"snapshots": "Snapshots", "metrics": "Metric points", "usage": "Usage averages", "usage_top": "Containers in the usage history", "findings": "Findings",
               "events": "Events", "accepted": "Accepted findings", "access_seen": "SSH keys and root rights seen"}
     out = [(labels[t], conn.execute(f"SELECT COUNT(*) FROM {t} WHERE host = ?", (host_id,)).fetchone()[0])  # noqa: S608
            for t in PURGE_TABLES]
