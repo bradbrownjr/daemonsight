@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import info_button, info_panel %}
+{% from "_macros.html" import entry_block, fix_block, info_button, info_panel %}
 {% block title %}History · DaemonSight{% endblock %}
 {% macro bars(c, label, cls="") %}
 <figure class="ds-chart {{ cls }}" data-ds-chart="{{ c.pattern }}" data-ds-unit="{{ c.unit }}"{% if c.last %} data-ds-last{% endif %}>
@@ -53,6 +53,7 @@
     <div class="card-actions text-secondary">{{ f.host }}{% if f.now %} · <a href="{{ f.now }}">Open now</a>{% endif %}</div></div>
   <div class="card-body">
     <p>{% if f.times %}Opened <strong>{{ f.times }} time{{ 's' if f.times != 1 }}</strong> in this period, {{ 'usually for' if f.times > 1 else 'for' }} {{ f.usually }}{% if f.times > 1 %}, {{ f.sum }} in total{% endif %}.{% else %}It did not open in this period.{% endif %}{% if f.before %} It opened {{ f.before }} time{{ 's' if f.before != 1 }} before.{% endif %}</p>
+    <div class="mb-3">{{ entry_block(f.entry) }}{% if f.fix %}{{ fix_block(f.fix) }}{% endif %}</div>
     {% if f.chart %}<div class="ds-ranks ds-ranks-wide">
       <div><h3>{{ f.chart.title }}</h3>{{ bars(f.chart, "Times it opened") }}</div>
       <div><h3>By hour of the day</h3><svg class="ds-chart-still" height="86" width="100%" role="img" aria-label="Times it opened, by hour of the day">{% for h in f.hours %}<rect class="ds-bar-all" x="{{ h.x }}" width="{{ h.w }}" y="{{ h.y }}" height="{{ h.h }}"><title>{{ h.text }}</title></rect>{% endfor %}<line x1="0" x2="100%" y1="64" y2="64" class="ds-chart-base"/>{% for h in (3, 6, 9, 12, 15, 18, 21) %}<text x="{{ '%.2f' % (h * 100 / 24) }}%" y="81" text-anchor="middle"{% if h % 6 %} class="ds-tick-odd"{% endif %}>{{ '%02d' % h }}:00</text>{% endfor %}</svg></div>

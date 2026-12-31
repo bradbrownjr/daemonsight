@@ -1,6 +1,10 @@
 {% from "_macros.html" import info_button, info_panel %}
 {# The charts of the Logs page and what they are made of. Refreshed by itself once a minute; app.js holds that while somebody uses it. #}
 {% macro when(x, cls="") %}<time datetime="{{ x['from'] }}" data-ds-until="{{ x.to }}"{% if cls %} class="{{ cls }}"{% endif %}>{{ x.text }}</time>{% endmacro %}
+{% macro help(h) %}{% if h.what %}<p class="mb-1 ds-entry-sum">{{ h.what }}</p><div class="fw-bold">What to do</div><ol class="ds-entry-list">{% for s in h.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+  <div class="text-secondary small">Source: <a href="{{ h.url }}" target="_blank" rel="noopener noreferrer">{{ h.source }}</a></div>
+  {% else %}<p class="mb-1">There is no guidance for this message yet.</p>{% if h.search %}<div>Search the web for <a href="{{ h.search.url }}" target="_blank" rel="noopener noreferrer">{{ h.search.words }}</a></div>
+  <div class="text-secondary small">Opens DuckDuckGo with exactly these words. Names of your systems, devices and accounts, and all addresses, are left out.</div>{% endif %}{% endif %}{% endmacro %}
 <div id="log-charts"{% if g.live or g.waiting %} hx-get="{{ g.self }}" hx-trigger="every {{ g.every }}s" hx-swap="outerHTML"{% endif %}>
 <section class="card mb-4" id="activity" aria-labelledby="activity-title">
   <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="activity-title">Activity{{ info_button("activity-info", "How to use the charts") }}</h2>
@@ -48,6 +52,13 @@
   </div>
 </section>
 
+{% if g.help %}
+<section class="card mb-4" id="means" aria-labelledby="means-title">
+  <div class="card-header"><h2 class="card-title" id="means-title">What it means</h2></div>
+  <div class="card-body">{{ help(g.help) }}</div>
+</section>
+{% endif %}
+
 {% if not g.waiting and g.show_problems and (g.problems or g.once) %}
 <section class="card mb-4" id="problems" aria-labelledby="problems-title">
   <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="problems-title">Repeated problems{{ info_button("problems-info", "How problems are counted") }}</h2>
@@ -56,7 +67,8 @@
   <div class="table-responsive"><table class="table table-vcenter card-table ds-problems">
     <thead><tr><th>Problem</th><th>When</th><th class="text-end">Lines</th><th>Last</th></tr></thead>
     <tbody>{% for x in g.problems %}<tr>
-      <td data-label="Problem"><a href="{{ x.url }}">{{ x.text }}</a>{% if x.new %} <span class="badge bg-azure-lt">New</span>{% endif %}<div class="text-secondary small">{{ x.who }}{% if x.app %} · {{ x.app }}{% endif %}{% if x.detail %} · {{ x.detail }}{% endif %}</div></td>
+      <td data-label="Problem"><a href="{{ x.url }}">{{ x.text }}</a>{% if x.new %} <span class="badge bg-azure-lt">New</span>{% endif %}<div class="text-secondary small">{{ x.who }}{% if x.app %} · {{ x.app }}{% endif %}{% if x.detail %} · {{ x.detail }}{% endif %}</div>
+        <details class="ds-howto ds-hold mt-1"><summary class="subheader ds-howto-sum">What it means</summary><div class="mt-1">{{ help(x.help) }}</div></details></td>
       <td data-label="When"><svg class="ds-minibars" height="24" aria-hidden="true">{% for b in x.bars %}<rect class="ds-bar-bad" x="{{ b.x }}" width="{{ b.w }}" y="{{ b.y }}" height="{{ b.h }}"/>{% endfor %}<line x1="0" x2="100%" y1="23.5" y2="23.5" class="ds-chart-base"/></svg></td>
       <td class="text-end" data-label="Lines">{{ x.n }}</td>
       <td data-label="Last" class="text-nowrap"><time datetime="{{ x.last }}" data-ds-clock>{{ x.ago }}</time></td></tr>{% endfor %}</tbody>
