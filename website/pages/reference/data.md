@@ -54,7 +54,7 @@ These are the other times something leaves your network:
 
 - **Alerts** go to the channels you add. They have the titles of findings, which can name a host, a package or a port.
 - **A web search** for a log message without an explanation opens in your browser when you choose it. Names, numbers and addresses are left out.
-- **A question to an AI**, if you set one up and choose **Send**. You see the exact text first, with names and addresses taken out. With Ollama it stays on your network. [Ask an AI](/use/ask-ai/) says more.
+- **A question to an AI**, if you set one up and choose **Send**. Names and addresses are taken out, and you see the exact text first. Only further questions in a chat are sent without showing it again. With Ollama it stays on your network. [Ask an AI](/use/ask-ai/) says more.
 - **Updates** come from GitHub, where the host or the container program fetches them when you ask for one.
 
 ## What it never does

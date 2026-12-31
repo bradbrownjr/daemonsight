@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from ..ai import keys as ai_keys
+from ..ai import keys as ai_keys, providers as ai_providers
 from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan, usage
 from ..config import Config
 from ..logs import JOURNAL_TYPE, journal
@@ -186,10 +186,11 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
                 bad = collector_upload.rejection(conn) if conn else None
             if bad:
                 problem = f"{collector_upload.REJECTED_MESSAGE} (HTTP {bad['status']}, {views.fmt_ago(bad['at'])})"
+        ai = live(hub_conn).ai if hub_conn is not None else None
         ctx = {"theme": theme(request), "theme_pref": theme_pref(request), "path": request.url.path, "base": "", "hub": cfg.hub.enabled,
                "upload_problem": problem,
                "logs_on": cfg.hub.enabled and cfg.logs.enabled,
-               "ai_on": hub_conn is not None and live(hub_conn).ai.provider != "off",
+               "ai_on": ai is not None and ai.provider != "off", "ai_ready": ai is not None and ai_providers.ready(ai, cfg.data_dir),
                "can_accept": cfg.hub.enabled, "flash": notice, "menu_hosts": menu_hosts,
                "page_sections": sections.for_host(host.get("kind") if hasattr(host, "get") else None), **ctx}
         return templates.TemplateResponse(request, name, ctx, status_code=status)

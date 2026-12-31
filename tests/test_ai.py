@@ -91,11 +91,11 @@ def test_no_usable_answer_is_an_error(text):
 class Fake:
     """Answers for every provider, and what was sent to it."""
 
-    def __init__(self, status=200, body=None):
-        self.status, self.body, self.sent = status, body, []
+    def __init__(self, status=200, body=None, says=GOOD):
+        self.status, self.body, self.says, self.sent = status, body, says, []
 
     def _answer(self, url: str) -> dict:
-        text = json.dumps(GOOD)
+        text = json.dumps(self.says)
         if "anthropic" in url:
             return {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "stop_reason": "end_turn", "stop_sequence": None,
                     "content": [{"type": "thinking", "thinking": "", "signature": "s"}, {"type": "text", "text": text}], "usage": {"input_tokens": 900, "output_tokens": 300}}
