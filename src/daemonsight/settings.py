@@ -169,7 +169,7 @@ FIELDS: tuple[Field, ...] = (
           "FIRST: the threshold is \"a very localized effort\"; the \"EPSS equivalent effort level\" of patching every CVSS "
           "Critical is \"approximately the 90th percentile (>=0.04)\". It only matters for CVEs CISA has not rated.", 0.001, 1.0),
     Field("cve.priority_updates", "Fetch prioritisation table updates from the DaemonSight repository", "cve", "bool",
-          "Once a day the hub asks raw.githubusercontent.com for the table of remediation timelines the project publishes "
+          "Once a week the hub asks raw.githubusercontent.com for the table of remediation timelines the project publishes "
           "(two small JSON files, checked strictly, never run). A newer table replaces the bundled one when CISA issues a "
           "successor to BOD 26-04, with no new release. Off: the table bundled with this version is used, and a fetched one is removed."),
     Field("notify.hub_url", "Hub address for links", "notify", "url",

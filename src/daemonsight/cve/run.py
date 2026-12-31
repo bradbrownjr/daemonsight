@@ -296,7 +296,7 @@ class Chore:
                 log.exception("GitHub findings failed for %s", r["host"])
 
     async def _fetch_priority(self, now: float) -> None:
-        """Once a day, ask the DaemonSight repository for a newer prioritisation table (priority_fetch.py). A table that was installed is
+        """Once a week, ask the DaemonSight repository for a newer prioritisation table (priority_fetch.py). A table that was installed is
         logged, shown under Recent hub changes, and makes the next pass rate every finding again."""
         try:
             update = await priority_fetch.refresh(self.cfg.data_dir, now, self.cfg.cve.priority_updates, self.client)
