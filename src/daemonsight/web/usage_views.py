@@ -28,6 +28,9 @@ PLOT = 120
 BUSY = 85                       # percent of CPU, averaged over 10 minutes, that counts as busy
 SHOWN, CHANGES = 10, 50
 TOP = 6
+LEAST = 5                       # times listed when the CPU was never that busy
+INSIDE = 500 * 2**20            # memory of a service worth splitting up
+GONE = "programs that ended within seconds"
 # Events that say nothing about why a system was busy, or that come in floods.
 QUIET = ("port_new", "port_gone", "ban", "unban", "setting", "remote_back", "finding_resolved")
 KIND = {"unraid": "Unraid server", "opnsense": "Firewall", "unifi": "UniFi", "github": "GitHub"}
@@ -249,6 +252,41 @@ def _containers(conn, host: str, a: float, b: float, step: int, server: float | 
             "all": _pct(every), "mem_all": fmt(total["mem"] / n), "rest": _pct(max(0, server - every)) if server is not None else None}
 
 
+def _who(unit: str, program: str | None) -> str:
+    return unit if program == "" else f"{program or GONE} in {unit}"
+
+
+def _programs(conn, host: str, a: float, b: float, step: int) -> dict | None:
+    """Which services and programs of a Linux host used the most between two times. None when nothing was recorded."""
+    got = usage.merge(usage.programs(conn, host, step, a, b))
+    if not got:
+        return None
+    fmt, units, high = _views().fmt_bytes, got["units"], got["high"]
+
+    def row(text, v, top, show, **more):
+        return {"text": text, "n": show(v), "w": f"{min(100, v * 100 / (top or 1)):.1f}", **more}
+    share = {k: u["cpu"] * 100 / got["s"] for k, u in units.items()}
+    cpu, most = [], max(share.values(), default=0)
+    for name in sorted(share, key=lambda k: -share[k])[:TOP]:
+        if share[name] < .05:
+            break
+        inside = [(p, c * 100 / got["s"]) for _u, p, c in usage.ranked({name: units[name]}) if p != ""] if share[name] >= 1 else []
+        gone = [row(GONE, v, most, _pct, quiet=True) for p, v in inside if p is None]
+        cpu.append(row(name, share[name], most, _pct, inside=[row(p, v, most, _pct) for p, v in inside if p is not None and v >= .05][:3] + gone))
+    mem, most = [], max((u["mem"][3] / got["n"] for u in units.values()), default=0)
+    for name in sorted(units, key=lambda k: -units[k]["mem"][3])[:TOP]:
+        own, files, cache, every = (m / got["n"] for m in units[name]["mem"])
+        if not every:
+            break
+        split = every >= INSIDE and files + cache >= every / 4
+        mem.append(row(name, every, most, fmt, inside=[row(t, v, most, fmt) for t, v in (("its programs", own), ("files in memory, such as /tmp", files), ("disk cache", cache)) if v >= every / 100] if split else []))
+    every = got["all"] * 100 / got["s"]
+    left = every - sum(share[x["text"]] for x in cpu)
+    top = [{"text": _who(u, p), "n": _pct(c * 100 / got["s"])} for u, p, c in usage.ranked(units)[:3] if c * 100 / got["s"] >= .05]
+    return {"cpu": cpu, "mem": mem, "all": _pct(every), "rest": _pct(left) if left >= .05 else None, "top": top,
+            "high": {"at": _iso(high["at"]), "text": time.strftime("%H:%M", time.localtime(high["at"])), "n": _pct(high["cpu"]), "who": _who(*high["top"][0][:2]), "of": _pct(high["top"][0][2])} if high["top"] else None}
+
+
 def _pct(v: float) -> str:
     return f"{v:.0f}%" if v >= 9.95 else f"{v:.1f}%"
 
@@ -268,7 +306,9 @@ def _busy(conn, ask: Ask, host: str, log_url) -> dict | None:
             found[-1]["high"] = max(found[-1]["high"], high)
         else:
             found.append({"a": ts, "b": ts + step, "v": [avg], "high": high})
-    most = max(rows, key=lambda r: r["avg"])
+    never = not found
+    if never:                   # the most there was, so that there is something to look into
+        found = [{"a": r["ts"], "b": r["ts"] + step, "v": [r["avg"]], "high": r["high"]} for r in sorted(rows, key=lambda r: -r["avg"])[:LEAST] if r["avg"] >= .5]
     found.sort(key=lambda x: -(x["b"] - x["a"]) * sum(x["v"]) / len(x["v"]))
     out = []
     for x in found[:SHOWN]:
@@ -276,9 +316,8 @@ def _busy(conn, ask: Ask, host: str, log_url) -> dict | None:
         got = _containers(conn, host, x["a"], x["b"], step, avg)
         changed = _changes(conn, host, x["a"] - 600, x["b"] + 300, 20)
         out.append({"from": _iso(x["a"]), "text": time.strftime("%b %-d, %H:%M", time.localtime(x["a"])), "lasted": lasted(x["b"] - x["a"]), "avg": f"{avg:.0f}%", "high": f"{x['high']:.0f}%",
-                    "url": ask.url("charts", view=f"{x['a'] - 3600}-{x['b'] + 3600}"), "used": got, "changed": changed[:2], "more": max(0, len(changed) - 2), "logs": log_url(host, x["a"], x["b"])})
-    return {"rows": out, "total": len(found), "containers": any(r["used"] for r in out), "limit": BUSY, "span": _span(step),
-            "most": {"avg": f"{most['avg']:.0f}%", "from": _iso(most["ts"]), "text": time.strftime("%b %-d, %H:%M", time.localtime(most["ts"])), "url": ask.url("charts", view=f"{most['ts'] - 3600}-{most['ts'] + step + 3600}")}}
+                    "url": ask.url("charts", view=f"{x['a'] - 3600}-{x['b'] + 3600}"), "used": got, "programs": _programs(conn, host, x["a"], x["b"], step), "changed": changed[:2], "more": max(0, len(changed) - 2), "logs": log_url(host, x["a"], x["b"])})
+    return {"rows": out, "total": len(found), "containers": any(r["used"] or r["programs"] for r in out), "limit": BUSY, "span": _span(step), "never": never}
 
 
 def _one(conn, ask: Ask, host: str, about: dict, log_url) -> dict:
@@ -314,6 +353,9 @@ def _one(conn, ask: Ask, host: str, about: dict, log_url) -> dict:
         a = int(ask.now // step) * step - step
     server = conn.execute("SELECT sum(avg*n)/sum(n) FROM usage WHERE host=? AND name='cpu.percent' AND step=? AND ts>=? AND ts<?", (host, step, a, b)).fetchone()[0]
     out["containers"] = _containers(conn, host, a, b, step, server)
+    out["programs"] = _programs(conn, host, a, b, step)
+    snap = db.get_snapshot(conn, host, "programs")
+    out["why"] = None if not snap else snap.error if not snap.ok else (snap.data or {}).get("reason")
     out["changed"] = _changes(conn, host, *ask.view, CHANGES) if ask.view else None
     out["logs"] = log_url(host, *ask.view) if ask.view else None
     return out

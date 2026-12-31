@@ -720,6 +720,7 @@ async def _hub_chores(conn, cfg: Config, config_file: Path | None) -> None:
             hub.check_silent(conn, now, home_items=live.home.addresses)
             usage.roll(conn)                          # before the points it needs are pruned
             usage.trim_containers(conn, now)
+            usage.add_programs(conn, now)
             if now - last_prune > 3600:
                 r = live.retention
                 db.prune(conn, now, live.metrics_hours, r.events_days, r.resolved_findings_days)

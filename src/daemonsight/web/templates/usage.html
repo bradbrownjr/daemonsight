@@ -15,6 +15,8 @@
   </div>
 </figure>
 {% endmacro %}
+{% macro one(x, sub) %}<li class="ds-rank{{ ' ds-rank-in' if sub }}"><span{% if x.quiet %} class="text-secondary"{% endif %}>{{ x.text }}</span><span>{{ x.n }}</span><svg height="6" aria-hidden="true"><rect class="ds-bar-all" width="{{ x.w }}%" height="6"/></svg></li>{% endmacro %}
+{% macro inside(rows) %}<ul>{% for x in rows %}{{ one(x, false) }}{% for y in x.inside %}{{ one(y, true) }}{% endfor %}{% endfor %}</ul>{% endmacro %}
 {% macro ranks(rows) %}<ul>{% for x in rows %}<li class="ds-rank"><span>{{ x.text }}</span><span>{{ x.n }}</span><svg height="6" aria-hidden="true"><rect class="ds-bar-all" width="{{ x.w }}%" height="6"/></svg></li>{% endfor %}</ul>{% endmacro %}
 
 {% block content %}
@@ -50,13 +52,13 @@
 </section>
 
 {% if o.busy %}<section class="card mb-4 ds-calm" id="busy" aria-labelledby="busy-title">
-  <div class="card-header"><h2 class="card-title" id="busy-title">Busiest times</h2><div class="card-actions text-secondary">CPU at {{ o.busy.limit }}% or more{% if o.busy.total > o.busy.rows|length %}, {{ o.busy.rows|length }} of {{ o.busy.total }}{% endif %}</div></div>
+  <div class="card-header"><h2 class="card-title" id="busy-title">Busiest times</h2><div class="card-actions text-secondary">{% if o.busy.never %}Never at {{ o.busy.limit }}% CPU. The busiest first{% else %}CPU at {{ o.busy.limit }}% or more{% if o.busy.total > o.busy.rows|length %}, {{ o.busy.rows|length }} of {{ o.busy.total }}{% endif %}{% endif %}</div></div>
   {% if o.busy.rows %}<div class="table-responsive"><table class="table card-table">
     <thead><tr><th>Started</th><th class="text-end">Lasted</th><th class="text-end">Average</th><th class="text-end">Highest</th>{% if o.busy.containers %}<th>Used the most</th>{% endif %}<th>Changed on this system then</th></tr></thead>
     <tbody>{% for x in o.busy.rows %}<tr><td class="text-nowrap" data-label="Started"><a href="{{ x.url }}">{{ when(x['from'], x.text) }}</a></td><td class="text-end text-nowrap" data-label="Lasted">{{ x.lasted }}</td><td class="text-end" data-label="Average">{{ x.avg }}</td><td class="text-end" data-label="Highest">{{ x.high }}</td>
-      {% if o.busy.containers %}<td data-label="Used the most">{% if x.used %}{% for c in x.used.cpu[:3] %}<div class="ds-used">{{ c.text }} <span class="text-secondary">{{ c.n }}</span></div>{% endfor %}{% if x.used.rest %}<div class="text-secondary small">Outside containers {{ x.used.rest }}</div>{% endif %}{% else %}<span class="text-secondary">Not recorded yet</span>{% endif %}</td>{% endif %}
+      {% if o.busy.containers %}<td data-label="Used the most">{% if x.used %}{% for c in x.used.cpu[:3] %}<div class="ds-used">{{ c.text }} <span class="text-secondary">{{ c.n }}</span></div>{% endfor %}{% if x.used.rest %}<div class="text-secondary small">Outside containers {{ x.used.rest }}</div>{% endif %}{% elif x.programs %}{% for c in x.programs.top %}<div>{{ c.text }} <span class="text-secondary">{{ c.n }}</span></div>{% endfor %}{% if x.programs.high %}<div class="text-secondary small">Highest at {{ when(x.programs.high.at, x.programs.high.text) }}: {{ x.programs.high.who }} {{ x.programs.high.of }}</div>{% endif %}{% else %}<span class="text-secondary">Not recorded yet then</span>{% endif %}</td>{% endif %}
       <td data-label="Changed then">{% for e in x.changed %}<div>{{ e.title }} <span class="text-secondary small">{{ when(e.at, e.text) }}</span></div>{% else %}<span class="text-secondary">Nothing</span>{% endfor %}{% if x.more %}<div class="text-secondary small">and {{ x.more }} more</div>{% endif %}{% if x.logs %}<a class="small" href="{{ x.logs }}">Log lines</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
-  {% else %}<div class="card-body">Never in this period. The busiest {{ o.busy.span }} averaged {{ o.busy.most.avg }}, from <a href="{{ o.busy.most.url }}">{{ when(o.busy.most['from'], o.busy.most.text) }}</a>.</div>{% endif %}
+  {% else %}<div class="card-body">The CPU had next to nothing to do in this period.</div>{% endif %}
 </section>{% endif %}
 
 {% if o.changed %}<section class="card mb-4 ds-calm" id="changed" aria-labelledby="changed-title">
@@ -71,6 +73,15 @@
     <div><h3>Memory</h3>{{ ranks(c.mem) }}<p class="text-secondary small mb-0 mt-2">All containers together {{ c.mem_all }}</p></div>
   </div>
 </section>{% endif %}
+
+{% if o.programs %}{% set c = o.programs %}<section class="card mb-4 ds-calm" id="programs" aria-labelledby="programs-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="programs-title">Using the most {{ 'in this time' if v.view else 'now' }}{{ info_button("programs-info", "How this is measured") }}</h2>
+    {{ info_panel("programs-info", "How this is measured", "The kernel counts what each service uses, including programs that have already ended. The programs themselves are read every few seconds, so one that ran for only a moment is counted without its name. Memory is an average. Some systems keep places like /tmp in memory, and those files count for the service that wrote them. Disk cache is given back when something else needs the memory.") }}</div>
+  <div class="card-body ds-ranks ds-ranks-wide">
+    <div><h3>CPU, share of this system</h3>{% if c.cpu %}{{ inside(c.cpu) }}{% else %}<p class="text-secondary mb-0">Next to nothing.</p>{% endif %}<p class="text-secondary small mb-0 mt-2">All together {{ c.all }}{% if c.rest %}. Everything else {{ c.rest }}{% endif %}{% if v.view and c.high %}. Highest {{ c.high.n }} at {{ when(c.high.at, c.high.text) }}, with {{ c.high.who }} at {{ c.high.of }}{% endif %}</p></div>
+    {% if c.mem %}<div><h3>Memory</h3>{{ inside(c.mem) }}</div>{% endif %}
+  </div>
+</section>{% elif o.why %}<section class="card mb-4" id="programs"><div class="card-body text-secondary">Which programs use the most is not known: {{ o.why }}</div></section>{% endif %}
 
 {% if o.disks %}<section class="card mb-4 ds-calm" id="disks" aria-labelledby="disks-title">
   <div class="card-header"><h2 class="card-title" id="disks-title">Disks</h2></div>

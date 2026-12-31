@@ -166,11 +166,20 @@ def _finding_payload(f) -> dict:
 
 
 # Sources an older hub doesn't know: it would refuse the whole upload over one, so they wait until its reply lists them ("takes").
-ASK_FIRST = ("access", "logs")
+ASK_FIRST = ("access", "logs", "programs")
 
 
 def _takes(conn) -> list[str]:
     return (db.get_meta(conn, "upload.takes") or "").split(",")
+
+
+def _data(conn, s) -> dict | None:
+    """What a snapshot holds. Of the 10 minutes that `programs` adds up, only those that could have changed since the last upload."""
+    data = json.loads(s["data"]) if s["data"] else None
+    if s["source"] == "programs" and data and data.get("slots"):
+        since = _meta_float(conn, "upload.snap.programs") // 600 * 600 - 600
+        data["slots"] = [x for x in data["slots"] if x["at"] >= since]
+    return data
 
 
 def build(conn, cfg: Config, eph: tuple[int, int], max_interval: float,
@@ -209,7 +218,7 @@ def build(conn, cfg: Config, eph: tuple[int, int], max_interval: float,
             "role": cfg.role,
         },
         "snapshots": [{"source": s["source"], "taken_at": s["taken_at"], "ok": bool(s["ok"]),
-                       "error": s["error"], "data": json.loads(s["data"]) if s["data"] else None} for s in snaps],
+                       "error": s["error"], "data": _data(conn, s)} for s in snaps],
         "metrics": [[r["ts"], r["name"], r["value"]] for r in rows],
         "events": [{"id": e["id"], "ts": e["ts"], "kind": e["kind"], "severity": e["severity"],
                     "title": e["title"], "detail": e["detail"], "link": e["link"]} for e in events],

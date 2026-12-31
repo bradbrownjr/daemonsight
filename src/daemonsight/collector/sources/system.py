@@ -79,6 +79,7 @@ class SystemSource(Source):
         self._virt: str | None | bool = False
         self._last_net: tuple[float, dict] | None = None
         self._last_cpu: tuple[float, int] | None = None      # a container: when, and the CPU time it had used
+        self._started = False
         psutil.cpu_percent(interval=None)  # first call primes the counter and returns 0.0
 
     async def collect(self) -> dict:
@@ -143,6 +144,11 @@ class SystemSource(Source):
             memory |= {"total": own["total"], "available": max(0, own["total"] - own["used"]),
                        "percent": round(min(100.0, own["used"] * 100 / own["total"]), 1)}
 
+        # The first reading covers only the moment since the collector started, when every source runs for the first time. It would
+        # stand in the history as a peak of the system, at each restart of the collector.
+        if not self._started:
+            cpu["brief"] = self._started = True
+
         osr = read_os_release()
         return {
             "os": osr.get("PRETTY_NAME") or platform.system(),
@@ -158,7 +164,9 @@ class SystemSource(Source):
         }
 
     def metrics(self, data: dict) -> dict[str, float]:
-        out = {"cpu.percent": data["cpu"]["percent"], "mem.percent": data["memory"]["percent"]}
+        out = {"mem.percent": data["memory"]["percent"]}
+        if not data["cpu"].get("brief"):
+            out["cpu.percent"] = data["cpu"]["percent"]
         if data.get("own") and data["memory"]["total"] >= data["server"]["total"]:
             out["server.mem.percent"] = data["server"]["memory"]      # no limit of its own: it can use all the server has
         for d in data["disks"]:

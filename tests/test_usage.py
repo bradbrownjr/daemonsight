@@ -336,11 +336,11 @@ def test_busiest_times(conn):
     assert not o["busy"]["containers"] and o["containers"] is None
 
 
-def test_never_busy_says_what_the_most_was(conn):
+def test_never_busy_lists_the_most_there_was(conn):
     host(conn)
     fill(conn)
     busy = page(conn, host="web1")["one"]["busy"]
-    assert busy["rows"] == [] and busy["most"]["avg"] == "20%"
+    assert busy["never"] and len(busy["rows"]) == usage_views.LEAST and busy["rows"][0]["avg"] == "20%"
 
 
 def test_zooming_in(conn):
@@ -402,3 +402,10 @@ def test_hub_chores_keep_the_averages(conn, hub_cfg):  # noqa: F811
         t.cancel()
     asyncio.run(once())
     assert conn.execute("SELECT count(*) FROM usage").fetchone()[0] == 2
+
+
+async def test_the_first_reading_after_a_start_is_no_peak():
+    src = system.SystemSource()
+    first, second = await src.collect(), await src.collect()
+    assert "cpu.percent" not in src.metrics(first) and "mem.percent" in src.metrics(first)
+    assert "cpu.percent" in src.metrics(second)

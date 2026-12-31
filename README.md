@@ -55,6 +55,9 @@ one list of what to fix, without a SIEM.
 | OPNsense and CrowdSec | REST API, GET only, and the project's changelog, with the FreeBSD and GitHub advisories it names, for the CVEs a pending update fixes; CrowdSec Local API, read-only key |
 | UniFi Network | Integration API, GET only, with a View Only admin's key: devices, firmware updates, Wi-Fi security, and names for the devices in your logs |
 | GitHub | REST API, GET only, with a fine-grained token: open Dependabot alerts of the repositories you list |
+| Logs | Syslog sent to the hub and the journals of your hosts, with search, charts, repeated problems and what to do about them |
+| Usage | CPU, memory, disk and network of every system for up to a year, and which services, programs or containers were behind the busy times |
+| History | Findings over time, the ones that keep coming back, and what changed each day |
 | Seen from outside | Shodan InternetDB or API (off by default) |
 | Alerts and digests | Sent by the hub to Ntfy, Slack, Discord and email: findings that open, get worse, near or pass their deadline, or resolve |
 

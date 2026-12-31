@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from .findings import fingerprint
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 # Events that belong to no host (a setting changed on the hub) use this as their
 # host. No host id can be empty (hub.HOST_RE), so a row never shows up under a host.
@@ -71,6 +71,18 @@ CREATE TABLE IF NOT EXISTS usage_top (
     mem  REAL NOT NULL,
     n    INTEGER NOT NULL,
     PRIMARY KEY (host, step, ts, name)
+) WITHOUT ROWID;
+
+-- The services and programs of a Linux host that used the most in the same times: `data` is what collector/sources/programs.py
+-- adds up. A collector that starts again in the middle of a time has another `part`; both count.
+CREATE TABLE IF NOT EXISTS usage_programs (
+    host TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    ts   INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    n    INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (host, step, ts, part)
 ) WITHOUT ROWID;
 
 -- Log problems somebody marked as resolved, by the id logs/counts.py gives them. `newest` is the time of the newest line about it
@@ -387,6 +399,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         # Version 14 databases have no access_seen or key_names (the script above created them, schema 15).
         # Version 15 databases have no usage or usage_top (the script above created them, schema 16).
         # Version 16 databases have no log_resolved (the script above created it, schema 17).
+        # Version 17 databases have no usage_programs (the script above created it, schema 18).
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
