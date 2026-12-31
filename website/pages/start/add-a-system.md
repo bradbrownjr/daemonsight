@@ -46,6 +46,6 @@ These need nothing installed.
 4. If the system has a certificate it signed itself, compare the fingerprint shown with the one on the system before you accept it.
 5. Save.
 
-The first reading takes a few seconds.
+The first reading takes a few seconds. Each kind has its own page with all the steps: [Unraid](/connect/unraid/), [OPNsense](/connect/opnsense/), [UniFi](/connect/unifi/) and [GitHub](/connect/github/).
 
 ![The form to add a system: its kind, name, address and key, and the Test connection button.](/add-system.png)

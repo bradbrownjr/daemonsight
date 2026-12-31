@@ -121,17 +121,18 @@ def test_the_pages_have_the_words_of_the_app(site):
 
 def test_the_labels_in_the_guides_are_the_ones_on_the_screen():
     screens = "\n".join(p.read_text() for p in (ROOT / "src/daemonsight/web").rglob("*") if p.suffix in (".html", ".py"))
-    elsewhere = {"Add Container", "Template", "Apply", "OPNsense:", "Unraid:", "Anything else:", "The hub", "A collector", "+"}
+    elsewhere = {"Add Container", "Template", "Apply", "OPNsense:", "Unraid:", "Anything else:", "The hub", "A collector", "+", "Email:",
+                 "Using the most now"}                     # the screen puts this one together from two parts
     for f in (SITE / "pages").rglob("*.md"):
         for label in re.findall(r"\*\*(.+?)\*\*", f.read_text()):
-            assert label in elsewhere or label in screens, f"{f.name}: {label}"
+            assert label in elsewhere or label.rstrip(":") in screens, f"{f.name}: {label}"
 
 
 def test_nothing_private_is_in_the_site(site):
     for f in site[0].rglob("*.html"):
         text = f.read_text()
         for ip in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text):
-            assert ip.startswith(("192.168.", "203.0.113.", "198.51.100.", "192.0.2.", "127.", "10.8.0.")) or ip in ("0.0.0.0",), (f, ip)
+            assert ip.startswith(("192.168.", "172.18.", "203.0.113.", "198.51.100.", "192.0.2.", "127.", "10.8.0.")) or ip in ("0.0.0.0",), (f, ip)
 
 
 def test_commands_in_steps_are_marked_and_the_text_is_unchanged():

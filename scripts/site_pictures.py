@@ -101,9 +101,19 @@ def seed_history(conn, now: float) -> None:
     db.add_event(conn, "mail", now - 13 * DAY, "host_silent", "Stopped reporting", link="/")
 
 
-def seed(conn, now: float) -> None:
+def seed_channels(conn, data_dir, now: float) -> None:
+    from daemonsight.notify import channels
+    from tests.test_notify import form
+    values, secret, _drop, errors = channels.parse_form(form("ntfy", name="Phone", ntfy_server="https://ntfy.example.com", ntfy_topic="servers-4f9c2a", mode="both"), None, secret_saved_now=False)
+    if errors:
+        raise SystemExit(f"The sample channel was refused: {errors}")
+    channels.create(conn, data_dir, values, secret, "admin", now)
+
+
+def seed(conn, data_dir, now: float) -> None:
     seed_usage(conn, now)
     seed_history(conn, now)
+    seed_channels(conn, data_dir, now)
 
 
 OPEN = "#problems details summary"
@@ -123,9 +133,34 @@ PICTURES = (
     ("journal", "/hosts/mail/manage", "#manage-journal", None, 900, 900),
     ("add-host", "/hosts/new", "main form.card", None, 900, 900),
     ("add-system", "/remotes/new", "main form.card", None, 1300, 1500),
+    ("add-opnsense", "/remotes/new?kind=opnsense", "main form.card", None, 1300, 1500),
+    ("add-unifi", "/remotes/new?kind=unifi", "main form.card", None, 1300, 1500),
+    ("add-github", "/remotes/new?kind=github", "main form.card", None, 1300, 1500),
+    ("unraid-disks", "/h/tower/disks", "main section.card", None, 700, 900),
+    ("unraid-containers", "/h/tower/containers", "main section.card", None, 700, 900),
+    ("firewall-rules", "/h/firewall/firewall", "main section.card", None, 700, 900),
+    ("repositories", "/h/github/alerts", "main section.card", None, 800, 900),
+    ("sign-ins", "/logs?kind=signin", "#lines", None, 560, 800),
+    ("busiest", "/logs", "#busiest", None, 900, 900),
+    ("suspicious", "/logs", "#stopped", None, 700, 900),
+    ("steps", "/h/web-01/", "#findings .list-group-item", "#findings .list-group-item details.ds-howto summary", 900, 900),
+    ("accept", "/h/web-01/", "#findings .list-group-item", "#findings .list-group-item details.ds-accept summary", 900, 900),
+    ("usage-all", "/usage", "#charts", None, 900, 1000),
+    ("programs", "/usage?host=web-01", "#programs", None, 900, 1000),
+    ("events", "/history", "#events", None, 900, 900),
+    ("channel", "/settings/notify/new?kind=ntfy", "main form.card", None, 1500, 1700),
+    ("channels", "/settings/notifications", "#notify-channels", None, 900, 900),
 )
 
 WIDER = {"hosts": 1400}
+
+
+def _settle(page, shots) -> None:
+    """Like `settle` there, without waiting for half a second in which nothing is asked: these pages have it all in them."""
+    page.add_style_tag(content=shots.FREEZE_CSS)
+    page.wait_for_function("document.fonts.status === 'loaded' && [...document.images].every(i => i.complete)")
+    page.evaluate("document.activeElement && document.activeElement.blur()")
+    page.wait_for_timeout(120)
 
 
 def _card(page, selector: str, path: Path, limit: int) -> None:
@@ -137,7 +172,17 @@ def _card(page, selector: str, path: Path, limit: int) -> None:
     page.screenshot(path=str(path), full_page=True, clip=box)
 
 
-def take(browser, base: str, out: Path, shots) -> None:
+def alert_email(conn, now: float) -> str:
+    """The email about three findings of the sample hub that opened."""
+    from datetime import timezone
+
+    from daemonsight.notify import engine, render
+    rows = [{**f, "kind": "opened", "ts": now, "prev_severity": None, "deadline_ts": engine.deadline_of(f)} for f in engine.open_state(conn)
+            if f["host"] == "web-01" and f["severity"] in ("critical", "high")][:3]
+    return render.email_html(engine.build_alert_note(rows, {"mode": "immediate"}, "https://daemonsight.example.com", now, timezone.utc), None)
+
+
+def take(browser, base: str, out: Path, shots, alert: str) -> None:
     """`shots` is scripts/screenshots.py: its login, settling and saving."""
     out.mkdir(parents=True, exist_ok=True)
     sizes = (("", {"viewport": {"width": 1040, "height": 900}}), ("-phone", {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}))
@@ -151,26 +196,36 @@ def take(browser, base: str, out: Path, shots) -> None:
 
     for tail, size in sizes:
         ctx, page = start(size)
+        at, opened = None, False
         for name, url, selector, first, wide, phone in PICTURES:
             if not tail:
                 page.set_viewport_size({"width": WIDER.get(name, 1040), "height": 900})
-            page.goto(base + url)
-            shots.settle(page)
+            if (url, page.viewport_size["width"]) != at or opened:       # several cards of one page: open it once
+                page.goto(base + url)
+                _settle(page, shots)
+            at, opened = (url, page.viewport_size["width"]), bool(first)
             if first:
                 page.locator(first).first.click()
             page.evaluate("scrollTo(0, 0)")
             _card(page, selector, out / f"{name}{tail}.png", phone if tail else wide)
         page.goto(base + "/logs")                   # one problem by itself: follow its link
         page.locator("#problems tbody a").first.click()
-        shots.settle(page)
+        _settle(page, shots)
         _card(page, "#activity", out / f"one-problem{tail}.png", 1000 if tail else 900)
+        page.goto(base + "/history")                # one finding that keeps coming back
+        page.locator("#again tbody a").first.click()
+        _settle(page, shots)
+        _card(page, "#finding", out / f"one-finding{tail}.png", 900)
+        page.set_content(alert)
+        _settle(page, shots)
+        page.locator("table table").first.screenshot(path=str(out / f"alert{tail}.png"))
         ctx.close()
     for tail, size in sizes:                        # last: it adds a host
         ctx, page = start(size)
         page.goto(base + "/hosts/new")              # what to run on a new host; the address here is this script's own
         page.fill("#name", "web-02" if not tail else "web-03")
         page.locator("button[type=submit].btn-primary").click()
-        shots.settle(page)
+        _settle(page, shots)
         page.evaluate("""([from, name]) => { const w = document.createTreeWalker(document.getElementById('install'), NodeFilter.SHOW_TEXT);
             while (w.nextNode()) w.currentNode.data = w.currentNode.data.replaceAll(from, 'https://daemonsight.example.com').replaceAll(name, 'web-02'); }""", [base, "web-03"])
         _card(page, "#install", out / f"commands{tail}.png", 900)
