@@ -4130,11 +4130,13 @@ other notes in `docs/` are not part of it. `website/build.py` writes plain HTML 
   them through the same code as the hub (`logs/counts.py`, `logs/guide.py`,
   `guidance.py`) and writes what comes out. `tests/test_website.py` fails when the
   app explains something that no page has, or when a guide names a button that
-  isn't on the screen.
+  isn't on the screen. The privileges on the OPNsense page come from
+  `remote/store.py`, the list the form shows.
 - **Pictures.** `scripts/site_pictures.py` photographs one card at a time from the
   sample hub, for a wide page and for a phone, with twice the pixels. It also makes
   up the month of usage and findings they show. The Screenshots workflow retakes
-  them when the web UI changes, and the site is published again after it.
+  them when the web UI changes, and the site is published again after it. For a quick
+  look, `scripts/screenshots.py --only-site` takes only these.
 - **Why not Jekyll.** GitHub can build a Jekyll site by itself, but Jekyll can't run
   this code, so the pages would have to be written twice or committed as output.
 - **Any address.** Links are relative, so it works under `/daemonsight/` and on a

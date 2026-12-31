@@ -30,6 +30,7 @@ from markupsafe import Markup  # noqa: E402
 
 from daemonsight import guidance  # noqa: E402
 from daemonsight.logs import counts, guide  # noqa: E402
+from daemonsight.remote import store  # noqa: E402
 
 # A command in a step comes after ": " and ends with the sentence. The app shows steps as plain text.
 _COMMAND = re.compile(r"(?<=: )((?:sudo|docker|journalctl|ss|ping|getent|openssl|smartctl|ps|timedatectl|systemctl)\b.*?)(?=\. [A-Z]|, or |, and |, then |, sudo | and look |$)")
@@ -95,11 +96,17 @@ def fix_pages() -> list[dict]:
     return out
 
 
+def privileges() -> str:
+    """The privileges OPNsense's user needs, from the app's own list, so the guide can't fall behind."""
+    return "| Privilege | What it is for |\n|---|---|\n" + "\n".join(f"| {name} | {use} |" for name, use in store.OPNSENSE_PRIVILEGE_USE)
+
+
 def read_page(path: Path) -> dict:
     head, _, body = path.read_text().removeprefix("---\n").partition("\n---\n")
     meta = dict(line.split(": ", 1) for line in head.splitlines())
     where = path.relative_to(HERE / "pages").with_suffix("").as_posix().removesuffix("index").strip("/")
-    md = markdown.Markdown(extensions=["fenced_code", "toc", "admonition"], output_format="html")
+    md = markdown.Markdown(extensions=["fenced_code", "toc", "admonition", "tables", "sane_lists"], output_format="html")
+    body = body.replace("[[privileges]]", privileges())
     return {"url": f"/{where}/", "title": meta["title"], "short": meta.get("short", meta["title"]), "summary": meta["summary"],
             "body": Markup(_PICTURE.sub(lambda m: picture(m[2], html.unescape(m[1])), md.convert(body))), "kind": "guide"}
 

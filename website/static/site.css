@@ -32,7 +32,7 @@ pre code { font: inherit; background: none; padding: 0; overflow-wrap: normal; }
 #theme { all: unset; cursor: pointer; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; color: var(--soft); }
 #theme:hover { color: var(--accent); }
 #theme:focus-visible { outline: 2px solid var(--accent); }
-@media (max-width: 40rem) { #theme { order: 1; margin-left: auto; } .top nav { order: 2; width: 100%; margin: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 40rem) { #theme { order: 1; margin-left: auto; } .top nav { order: 2; width: 100%; margin: 0; gap: .5rem; justify-content: space-between; font-size: .9rem; white-space: nowrap; border-top: 1px solid var(--line); } }
 .foot { border-top: 1px solid var(--line); margin-top: 4rem; padding: 1.5rem 0; color: var(--soft); font-size: .9rem; }
 .foot .wide { display: flex; flex-wrap: wrap; gap: .5rem 2rem; justify-content: space-between; }
 
@@ -114,3 +114,5 @@ th, td { text-align: left; vertical-align: top; padding: .6rem 1rem .6rem 0; bor
 .cards strong { display: block; color: var(--accent); }
 .cards span { color: var(--soft); font-size: .95rem; }
 .lost { padding-block: 5rem; }
+.doc td, .doc th { overflow-wrap: break-word; }
+@media (max-width: 36rem) { .doc main tr { display: block; padding: .6rem 0; border-bottom: 1px solid var(--line); } .doc main td { display: block; padding: 0; border: 0; } .doc main thead { display: none; } .doc main td:first-child { font-weight: 650; } }

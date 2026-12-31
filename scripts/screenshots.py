@@ -485,11 +485,13 @@ def build_hub(workdir: Path):
     seed_collectors(conn)
     net = seed_remotes(conn, cfg, workdir)
     logs = seed_logs(cfg, conn)
-    site_pictures.seed(conn, NOW)
+    site_pictures.seed(conn, cfg.data_dir, NOW)
+    alert = site_pictures.alert_email(conn, NOW)
     conn.close()
     webapp.full_version = lambda: "0.1.0"
     app = webapp.create_app(cfg, remote_net=net)
     app.state.logs = logs
+    app.state.sample_alert = alert
     return app
 
 
@@ -554,12 +556,16 @@ def optimise(path: Path) -> None:
     img.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(path, optimize=True)
 
 
-def take(base: str, out: Path) -> None:
+def take(base: str, out: Path, alert: str, only_site: bool = False) -> None:
     from playwright.sync_api import sync_playwright
 
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch()
+        if only_site:
+            site_pictures.take(browser, base, out / "site", sys.modules[__name__], alert)
+            browser.close()
+            return
         opts = dict(color_scheme="dark", reduced_motion="reduce", locale="en-US", timezone_id="UTC", device_scale_factor=1, bypass_csp=True)
         ctx = browser.new_context(viewport={"width": 1400, "height": 900}, **opts)
         ctx.add_cookies([{"name": "theme", "value": "dark", "url": base}])
@@ -586,7 +592,7 @@ def take(base: str, out: Path) -> None:
         settle(page)
         page.screenshot(path=str(out / "collector-images-phone.png"), full_page=True)
         ctx.close()
-        site_pictures.take(browser, base, out / "site", sys.modules[__name__])
+        site_pictures.take(browser, base, out / "site", sys.modules[__name__], alert)
         browser.close()
     for f in sorted(out.rglob("*.png")):
         optimise(f)
@@ -595,13 +601,14 @@ def take(base: str, out: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=str(ROOT / "docs" / "images"), help="where the PNGs go (default docs/images)")
+    ap.add_argument("--only-site", action="store_true", help="only the pictures of the site, not saved as small as they can be (for a look)")
     args = ap.parse_args()
     freeze_clock()
     with tempfile.TemporaryDirectory(prefix="daemonsight-shots-") as tmp:
         app = build_hub(Path(tmp))
         base, server = serve(app)
         try:
-            take(base, Path(args.out))
+            take(base, Path(args.out), app.state.sample_alert, args.only_site)
         finally:
             server.should_exit = True
     for f in sorted(Path(args.out).glob("*.png")):

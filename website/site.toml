@@ -11,6 +11,14 @@ title = "Start here"
 pages = ["/start/", "/start/install-the-hub/", "/start/add-a-system/", "/start/send-logs/", "/start/first-problem/"]
 
 [[nav]]
+title = "Everyday use"
+pages = ["/use/", "/use/logs/", "/use/findings/", "/use/usage/", "/use/history/", "/use/alerts/"]
+
+[[nav]]
+title = "Connect your systems"
+pages = ["/connect/", "/connect/linux/", "/connect/unraid/", "/connect/opnsense/", "/connect/unifi/", "/connect/github/", "/connect/syslog/"]
+
+[[nav]]
 title = "Fix common problems"
 pages = ["/fix/"]
 fixes = true

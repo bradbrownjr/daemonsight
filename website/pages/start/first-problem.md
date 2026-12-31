@@ -37,3 +37,8 @@ Nothing is deleted. The lines stay in the log, and **Show resolved** lists what 
 Logs show what went wrong. The Hosts page shows what could: a port the internet can reach, a package with a known hole, a disk that is nearly full. The worst come first, each with its steps. If one is as you want it, choose **Accept** and write down why. It comes back if what you accepted changes.
 
 ![Findings of one host, the worst first, each with What to do, Details and Accept.](/findings.png)
+
+## Next
+
+- [Get alerts](/use/alerts/), so you don't have to look every day
+- [Read your logs](/use/logs/) and [work through findings](/use/findings/)
