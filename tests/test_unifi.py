@@ -84,8 +84,9 @@ def test_the_client_only_gets_and_only_the_listed_paths(fake):
         f"{P}/v1/sites/{site}/devices/{dev}",                                   # a device's detail
         f"{P}/v1/sites/{site}/devices/{dev}/actions",                           # an action (restart, upgrade)
         f"{P}/v1/sites/{site}/devices/{dev}/interfaces/ports/1/actions",
-        f"{P}/v1/sites/{site}/clients?offset=0&limit=200",                      # clients by name: only the count (limit=0) is allowed
-        f"{P}/v1/sites/{site}/clients/{dev}",
+        f"{P}/v1/sites/{site}/clients/{dev}",                                   # one client's detail
+        f"{P}/v1/sites/{site}/clients/{dev}/actions",                           # an action (let a guest in)
+        f"{P}/v1/sites/{site}/clients?offset=0&limit=200&filter=x",
         f"{P}/v1/sites/{site}/hotspot/vouchers?offset=0&limit=200",
         f"{P}/v1/sites/{site}/firewall/policies/{dev}",
         f"{P}/v1/sites/{site}/networks?offset=0&limit=200",
@@ -102,7 +103,7 @@ def test_the_client_only_gets_and_only_the_listed_paths(fake):
             run(rest.get(bad))
     assert fake.requests == []              # nothing was sent for a refused path
     for ok in (unifi.p_info(), unifi.p_sites(), unifi.p_pending(), unifi.p_site(site, "devices"), unifi.p_site(site, "wifi"),
-               unifi.p_site(site, "zones"), unifi.p_site(site, "policies"), unifi.p_clients(site), unifi.p_stats(site, dev)):
+               unifi.p_site(site, "zones"), unifi.p_site(site, "policies"), unifi.p_clients(site), unifi.p_client_list(site), unifi.p_stats(site, dev)):
         rest.check_allowed(ok)
     run(rest.aclose())
 
@@ -133,9 +134,8 @@ def test_a_whole_poll_and_a_probe_send_only_gets_to_listed_paths(conn, cfg, fake
         assert any(p.fullmatch(path) for p in unifi.PATTERNS), path
         assert r.headers["x-api-key"] == KEY and KEY not in str(r.url) and "authorization" not in r.headers
         assert "content-type" not in r.headers and not r.content
-    # a client list is only ever asked for its count
-    clients = [r for r in fake.requests if r.url.path.endswith("/clients")]
-    assert clients and all(r.url.params["limit"] == "0" for r in clients)
+    # the count for the overview, and the list for the devices' names
+    assert {r.url.params["limit"] for r in fake.requests if r.url.path.endswith("/clients")} == {"0", "200"}
     assert {r.url.host for r in fake.requests} == {"unifi.test"}
 
 
@@ -180,13 +180,21 @@ def test_a_wifi_passphrase_in_a_reply_is_never_stored(conn, cfg, fake):
     assert "passphrase" not in repr(unifi.parse_wifi(fake.replies["wifi"][fu.SITE][0], fu.SITE)).lower()
 
 
-def test_clients_are_counted_and_never_named(conn, cfg, fake):
+def test_clients_are_counted_and_named(conn, cfg, fake):
     fake.replies["clients"][fu.SITE] = 7
     add(conn, cfg)
     polled(conn, cfg, fake)
     info = db.get_snapshot(conn, "net1", "unifi_info").data
     assert info["clients"] == {fu.SITE: 7} and info["version"] == "10.1.89"
     assert set(info) == {"version", "sites", "clients"}
+    got = db.get_snapshot(conn, "net1", "unifi_clients").data["devices"]
+    # A VPN client has no address here. A client without a name has its MAC for one, which is no name.
+    assert [(d["ip"], d["mac"], d["name"]) for d in got] == [("10.20.0.41", "02:00:00:00:00:41", "Kitchen speaker 00:41"), ("10.20.0.42", "02:00:00:00:00:42", "")]
+    assert all(set(d) == {"ip", "mac", "name", "note", "maker", "fixed", "type", "seen"} for d in got)
+    fake.deny = {"clients"}
+    polled(conn, cfg, fake, at=NOW + 900)
+    s = db.get_snapshot(conn, "net1", "unifi_clients")
+    assert not s.ok and "may not read clients" in s.error
 
 
 def test_a_page_of_more_than_200_devices_is_read_in_pages(conn, cfg, fake):
@@ -667,7 +675,7 @@ def test_a_row_panel_shows_the_get_request_with_a_placeholder(c, hub_cfg, fake):
     assert KEY not in html
     for bad in ("-X POST", "-X PUT", "-X DELETE", "--data", " -d "):
         assert bad not in html
-    assert "Never read" in html and "limit=0" in html
+    assert "Never read" in html and "/clients?offset=0&amp;limit=200" in html
 
 
 def test_findings_link_to_rows_that_exist(c, hub_cfg, fake):

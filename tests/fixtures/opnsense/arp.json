@@ -1,0 +1,62 @@
+[
+ {
+  "mac": "02:00:00:00:00:01",
+  "ip": "198.51.100.1",
+  "intf": "em0",
+  "expired": false,
+  "expires": 900,
+  "permanent": false,
+  "type": "ethernet",
+  "manufacturer": "",
+  "hostname": "",
+  "intf_description": "WAN"
+ },
+ {
+  "mac": "02:00:00:00:00:20",
+  "ip": "10.20.0.20",
+  "intf": "em1",
+  "expired": false,
+  "expires": 900,
+  "permanent": false,
+  "type": "ethernet",
+  "manufacturer": "Example Computers",
+  "hostname": "",
+  "intf_description": "LAN"
+ },
+ {
+  "mac": "02:00:00:00:00:21",
+  "ip": "10.20.0.21",
+  "intf": "em1",
+  "expired": false,
+  "expires": 900,
+  "permanent": false,
+  "type": "ethernet",
+  "manufacturer": "Example Plugs",
+  "hostname": "plug",
+  "intf_description": "LAN"
+ },
+ {
+  "mac": "02:00:00:00:00:30",
+  "ip": "10.20.0.30",
+  "intf": "em1",
+  "expired": false,
+  "expires": 900,
+  "permanent": false,
+  "type": "ethernet",
+  "manufacturer": "Example Printers",
+  "hostname": "",
+  "intf_description": "LAN"
+ },
+ {
+  "mac": "02:00:00:00:00:31",
+  "ip": "10.20.0.31",
+  "intf": "em1",
+  "expired": true,
+  "expires": 900,
+  "permanent": false,
+  "type": "ethernet",
+  "manufacturer": "",
+  "hostname": "",
+  "intf_description": "LAN"
+ }
+]

@@ -360,3 +360,24 @@ def test_sources_come_first_with_their_type_and_address(c, cfg, conn):
     assert page.index('id="sources"') < page.index('id="lines"') and "Who sends" not in page
     cells = [re.sub(r"<[^>]+>|\s+", " ", x).split() for x in re.findall(r"<tr[^>]*>(.*?)</tr>", page.split('id="sources"')[1].split("</table>")[0], re.S)[1:]]
     assert ["firewall", "Calls", "itself", "router", "Syslog", FW] == cells[0][:6] and ["web1", "Journal", "192.0.2.77"] == cells[1][:3]
+
+
+def test_devices_have_their_names(c, cfg, conn):
+    from daemonsight.logs import counts
+    c.post("/login", data={"password": PASSWORD})
+    row = {"ip": "10.20.0.5", "mac": "02:00:00:00:00:05", "name": "<i>studio</i>", "note": "Radio room", "maker": "Example", "fixed": True, "seen": NOW - 7200}
+    db.put_snapshot(conn, "firewall", "opnsense_leases", NOW, True, None, {"devices": [row]})
+    write(cfg, *(line(f"[1:0] info: 10.20.0.{i} example.com. A IN", NOW - 60 - i, app="unbound", pri=30) for i in (5, 5, 6)))
+    counts.scan(cfg, NOW)
+    html = c.get("/logs").text
+    card = html[html.index('id="devices"'):html.index('id="dns"')]
+    assert "&lt;i&gt;studio&lt;/i&gt;" in card and "<i>studio" not in html and "02:00:00:00:00:05" in card and "10.20.0.5 · Radio room" in card and "DHCP reservation" in card
+    assert "Last there 2 h" in card
+    assert ">10.20.0.6</a>" in card and card.index("10.20.0.5 ·") < card.index(">10.20.0.6<")       # the busiest first, also one nobody has a name for
+    assert "&lt;i&gt;studio&lt;/i&gt; (10.20.0.5) looked up example.com" in html                      # in the lines
+    assert "(10.20.0.5)" not in c.get("/logs?raw=1").text[html.index('id="lines"'):].split('id="devices"')[0]     # a raw line is as it came
+    counts_db = counts._path(cfg)
+    for suffix in ("-wal", "-shm"):
+        counts_db.with_name("counts.db" + suffix).unlink(missing_ok=True)
+    counts_db.write_bytes(b"not a database" * 100)
+    assert "The number of DNS lookups can&#39;t be read" in c.get("/logs").text.replace("can't", "can&#39;t")

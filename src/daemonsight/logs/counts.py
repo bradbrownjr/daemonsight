@@ -502,6 +502,18 @@ def lists(cfg: Config, w: Want, step: int, offset: int, now: float, most: int = 
     return out
 
 
+def askers(cfg: Config, now: float) -> dict[str, int] | None:
+    """Device -> its DNS lookups in the last 24 hours. Empty when nothing was counted yet, None when that can't be read."""
+    path = _path(cfg)
+    if not path.exists():
+        return {}
+    try:
+        with closing(store._reader(path)) as conn:
+            return dict(conn.execute("SELECT client,sum(n) FROM lookup WHERE slot>=? GROUP BY client", (int(now) - 86400,)).fetchall())
+    except sqlite3.Error:
+        return None
+
+
 def who(cfg: Config, w: Want, now: float) -> dict:
     """The addresses behind a chosen problem, port or name, busiest first: {"rows": [(address, lines)], "of": lines looked at or None}"""
     if w.start >= now - FINE_FOR and not w.text and w.start % SLOT == 0 and w.end % SLOT == 0 and (w.port or w.name):

@@ -273,6 +273,9 @@ These apply to every page. Owner rules, kept as written.
   keys inside it.
 - **Ranked lists are bars from one line,** longest first, with the number beside
   each. No pie charts.
+- **Several rows to compare share one scale,** and one row of dates under them.
+  Colours that are close to each other, such as those of the severities, stay on
+  the badge beside the row.
 - **Say when a count is not complete,** in the card, in bold.
 
 ## Motion and print

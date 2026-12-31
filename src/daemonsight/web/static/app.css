@@ -520,10 +520,19 @@ a.ds-bar:focus-visible > .ds-bar-hit { stroke: var(--tblr-primary); stroke-width
 .ds-chart-table { max-height: 20rem; overflow: auto; }
 .ds-minibars { display: block; width: 100%; min-width: 120px; max-width: 240px; }
 .ds-problems th:nth-child(2) { width: 272px; }
+@media (max-width: 991.98px) { .ds-problems th:nth-child(2) { width: 150px; } .ds-problems .ds-minibars { min-width: 90px; } }
 .ds-problems td:first-child { overflow-wrap: anywhere; }
 .ds-ranks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 2rem; }
 @media (min-width: 992px) { .ds-ranks { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } }
 .ds-ranks h3 { font-size: .875rem; margin-bottom: .75rem; }
+@media (min-width: 992px) { .ds-ranks-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ds-chart-still { display: block; overflow: visible; }
+.ds-chart-still text { fill: var(--tblr-secondary); font-size: 12px; }
+.ds-history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 2rem; }
+@media (min-width: 992px) { .ds-history { grid-template-columns: minmax(0, 1fr) 300px; } .ds-history .ds-ranks { grid-template-columns: minmax(0, 1fr); align-content: start; } }
+.ds-sevrow { display: grid; grid-template-columns: 5rem 2.5rem minmax(0, 1fr) 9rem; gap: .75rem; align-items: end; margin-bottom: .5rem; }
+.ds-sevrow .ds-chart { margin: 0; }
+.ds-sevn { font-size: 1.5rem; font-weight: 600; line-height: 1.1; text-align: right; }
 .ds-ranks ul { list-style: none; margin: 0; padding: 0; }
 .ds-rank { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .75rem; padding: .3rem 0; color: inherit; }
 a.ds-rank:hover { color: inherit; text-decoration: none; background: var(--tblr-active-bg); }
@@ -539,8 +548,12 @@ a.ds-rank:hover { color: inherit; text-decoration: none; background: var(--tblr-
   .ds-chip-text { flex: 1 1 auto; }
   .ds-chips .btn { min-height: 2.75rem; }
   .ds-minibars { max-width: none; }
+  .ds-sevrow { grid-template-columns: 5rem minmax(0, 1fr) auto; gap: .25rem .75rem; margin-bottom: 1rem; }
+  .ds-sevrow > .ds-chart, .ds-sevrow > svg { grid-column: 1 / -1; grid-row: 2; }
+  .ds-sevrow > .small { grid-column: 2; grid-row: 1; text-align: right; }
+  .ds-sevrow > .ds-sevn { grid-column: 3; }
 }
 @media (hover: none) { .ds-mouse { display: none; } }
 @media print { .ds-chart-tip { display: none; } }
 /* Every click in the charts lands here, so a flash each time would only distract. */
-#activity.ds-flash { animation: none; }
+#activity.ds-flash, .ds-calm.ds-flash { animation: none; }

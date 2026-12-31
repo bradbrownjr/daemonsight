@@ -22,6 +22,7 @@ from .. import db, home
 from ..config import Config
 from ..cve.feeds import USER_AGENT, is_due
 from ..findings import Finding, digest, held
+from ..remote import devices
 from ..remote.client import host_port
 from . import store
 
@@ -434,7 +435,7 @@ def _systems(remotes):
 
 
 def _report(conn, result, senders, systems, now):
-    fallback = home._carrier(conn)
+    fallback, there = home._carrier(conn), devices.known(conn)
     prior = defaultdict(dict)
     for row in conn.execute("SELECT * FROM findings WHERE rule LIKE 'dns.%' AND resolved_at IS NULL"):
         prior[row["host"]][row["rule"], row["key"]] = row
@@ -454,7 +455,7 @@ def _report(conn, result, senders, systems, now):
         stays = next((h for h, rows in prior.items() if (FEEDS[key].rule, f"{source} {client}") in rows), fallback)
         host = systems.get(senders.get(source), stays)
         if host:
-            current[host].append(_finding(key, source, client, hits))
+            current[host].append(devices.named(_finding(key, source, client, hits), there))
     emitted = {(f.rule, f.key) for group in current.values() for f in group}
     for host, rows in prior.items():
         for rule, key in rows:

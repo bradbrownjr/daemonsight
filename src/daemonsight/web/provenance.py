@@ -909,7 +909,7 @@ def opnsense_row(title: str, source: str, url: str | None, extra: list[dict] | N
 UNIFI_CURL = {
     "info": "/v1/info", "sites": "/v1/sites?offset=0&limit=200", "pending": "/v1/pending-devices?offset=0&limit=200",
     "devices": "/v1/sites/SITE_ID/devices?offset=0&limit=200", "stats": "/v1/sites/SITE_ID/devices/DEVICE_ID/statistics/latest",
-    "clients": "/v1/sites/SITE_ID/clients?offset=0&limit=0", "wifi": "/v1/sites/SITE_ID/wifi/broadcasts?offset=0&limit=200",
+    "clients": "/v1/sites/SITE_ID/clients?offset=0&limit=200", "wifi": "/v1/sites/SITE_ID/wifi/broadcasts?offset=0&limit=200",
     "zones": "/v1/sites/SITE_ID/firewall/zones?offset=0&limit=200", "policies": "/v1/sites/SITE_ID/firewall/policies?offset=0&limit=200",
 }
 # The two calls outside the Integration API, from the console's root.
@@ -919,7 +919,7 @@ UNIFI_ROOT_CURL = {"system": "/api/system", "sysinfo": "/proxy/network/api/s/def
 UNIFI_NOTES = {
     "unifi_info": [plain("Newer version", "The API reports only the installed version, so DaemonSight cannot tell whether a newer one "
                                            "exists. Check for updates in the UniFi app"),
-                   plain("Clients", "Only their count is read (limit=0): no client is listed by name, MAC or address")],
+                   plain("Clients", "This card has only their number. Their names, MACs and addresses are read every 5 minutes, to name the addresses in the logs")],
     "unifi_devices": [plain("Firmware updates", "The API gives a yes or no (firmwareUpdatable), not the version the update brings"),
                       plain("Down for", "The API gives no outage time. The hub counts from when it first saw the state, or from the "
                                         "device's last heartbeat when that is earlier")],

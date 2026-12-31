@@ -142,7 +142,7 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   says plainly that the key's role cannot be checked.
 - **Pages.** Devices (model, firmware, state, how long one has been down),
   devices waiting for adoption, Wi-Fi networks with their security type, the
-  controller version, clients as a count, and on a site with a gateway its
+  controller version, how many clients there are, and on a site with a gateway its
   firewall policies. A Wi-Fi password is never read.
 - **Findings.** A firmware update waiting (one finding for all devices), a
   device offline for 2 hours or more (a setting), a device waiting for
@@ -293,6 +293,13 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
 - **Charts that lead to the lines.** The Logs page shows lines, errors and
   warnings over time, the problems that repeat, and the busiest ports, lookups
   and programs. Choose a bar or a row and everything below shows only that.
+- **History.** Open findings over time by severity, findings that keep coming
+  back, and bans, restarts, new ports and systems that did not answer. Choose a
+  bar to see what happened that day, or a finding to see each time it was open
+  and the log lines around it.
+- **Devices by name.** The names, MACs and makers of the devices on your network
+  come from OPNsense's DHCP leases and ARP table and from UniFi. They stand
+  beside the addresses in the logs and in findings.
 - **Logs in words.** Firewall, DNS, web, SSH and system lines are shown as plain
   sentences that refresh by themselves, with the raw line one click away.
 - **Suspicious devices.** A finding when a device at home tries to reach an address

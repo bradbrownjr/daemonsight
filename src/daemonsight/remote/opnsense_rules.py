@@ -222,6 +222,13 @@ HOWTO_GATEWAY_QUALITY = steps(
     "If the monitor address is far away or rate-limits pings, choose a nearer one")
 
 
+def _trouble(st: str, loss: float | None, delay: float | None) -> str:
+    """What is wrong with a gateway that is up. OPNsense can call it Online while it is over DaemonSight's own limits."""
+    bits = ["packet loss"] if "loss" in st or (loss is not None and loss >= GATEWAY_LOSS) else []
+    bits += ["high delay"] if "delay" in st or (delay is not None and delay >= GATEWAY_DELAY_MS) else []
+    return " and ".join(bits)
+
+
 def gateway_rules(g: dict | None) -> list[Finding]:
     out = []
     for gw in (g or {}).get("gateways", []):
@@ -237,7 +244,7 @@ def gateway_rules(g: dict | None) -> list[Finding]:
         bad = st in ("loss", "delay", "delay+loss") or (loss is not None and loss >= GATEWAY_LOSS) or (delay is not None and delay >= GATEWAY_DELAY_MS)
         if bad:
             bits = [f"{loss:.1f}% packet loss" if loss is not None else "", f"{delay:.0f} ms round trip" if delay is not None else ""]
-            out.append(Finding("opnsense.gateway", name, "medium", f"Gateway {name}: {gw.get('status_text') or 'degraded'}",
+            out.append(Finding("opnsense.gateway", name, "medium", f"Gateway {name}: {_trouble(st, loss, delay)}",
                                f"Gateway {name} ({gw.get('address') or '?'}) shows {', '.join(b for b in bits if b) or st} to "
                                f"{gw.get('monitor') or 'its monitor address'}. OPNsense's own state is {gw.get('status_text') or st}.",
                                link, None, f"{name}:degraded", HOWTO_GATEWAY_QUALITY))

@@ -21,6 +21,7 @@ from pathlib import Path
 from .. import db, home
 from ..config import Config
 from ..findings import Finding, digest, held
+from ..remote import devices
 from . import senders, store
 
 log = logging.getLogger("daemonsight.logs")
@@ -282,7 +283,7 @@ def _signin_finding(b: dict, names: dict) -> Finding:
 
 
 def evaluate(conn, seen: dict, sources: list[dict], now: float) -> dict[str, list[Finding]]:
-    names, fallback = senders.names(conn, sources), home._carrier(conn)
+    names, fallback, there = senders.names(conn, sources), home._carrier(conn), devices.known(conn)
     known = {r[0] for r in conn.execute("SELECT id FROM hosts")}
     out: dict[str, list[Finding]] = defaultdict(list)
     groups = defaultdict(list)
@@ -292,11 +293,11 @@ def evaluate(conn, seen: dict, sources: list[dict], now: float) -> dict[str, lis
     for (source, client), rows in groups.items():
         host = names.get(source, source)
         if host := host if host in known else fallback:
-            out[host].append(_blocked_finding(client, rows))
+            out[host].append(devices.named(_blocked_finding(client, rows), there))
     for b in seen["bursts"]:
         if now - b["last"] < OPEN_FOR and fallback:
             host = names.get(b["systems"][0], b["systems"][0])
-            out[host if len(b["systems"]) == 1 and host in known else fallback].append(_signin_finding(b, names))
+            out[host if len(b["systems"]) == 1 and host in known else fallback].append(devices.named(_signin_finding(b, names), there))
     return out
 
 

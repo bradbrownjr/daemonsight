@@ -8,6 +8,7 @@ from dataclasses import replace
 
 from ..config import Config
 from ..logs import counts
+from ..remote import devices
 from .log_views import BAR_SECONDS, BARS, LEVELS, Ask, _iso, _views
 
 PLOT, HEAD = 120, 12        # height of a chart in pixels, and the room above its highest bar
@@ -64,15 +65,20 @@ def _ranked(rows: list[dict]) -> list[dict]:
     return [{**r, "n": f"{r['n']:,}", "w": f"{max(.6, r['n'] * 100 / most):.1f}"} for r in rows]
 
 
+def _device(ask: Ask, address: str) -> dict:
+    d = ask.devices.get(address) or {}
+    return {"text": d["name"], "more": " · ".join(filter(None, (address, d["note"], d["maker"])))} if d.get("name") else {"text": address, "more": d.get("maker") or ""}
+
+
 def _chips(ask: Ask) -> list[dict]:
     """What the page is narrowed to by a click, each with the way back."""
     out = []
     if ask.chosen:
-        out.append({"text": ask.chosen["text"], "more": ask.chosen["detail"], "off": ask.url(hash_="activity", **NO_PICK)})
+        out.append({"text": devices.in_text(ask.chosen["text"], ask.devices), "more": ask.chosen["detail"], "off": ask.url(hash_="activity", **NO_PICK)})
     elif "port" in ask.pick:
         out.append({"text": f"Blocked from outside, port {ask.pick['port']}", "off": ask.url(hash_="activity", **NO_PICK)})
     elif "name" in ask.pick:
-        out.append({"text": f"{ask.pick['dev']} looking up {ask.pick['name']}", "off": ask.url(hash_="activity", **NO_PICK)})
+        out.append({"text": f"{devices.in_text(ask.pick['dev'], ask.devices)} looking up {ask.pick['name']}", "off": ask.url(hash_="activity", **NO_PICK)})
     elif "app" in ask.pick:
         out.append({"text": f"{ask.pick['app'] or 'No program name'} on {ask.names.get(ask.pick['src'], ask.pick['src'])}", "off": ask.url(hash_="activity", **NO_PICK)})
     if ask.at is None:
@@ -139,7 +145,7 @@ def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
     for x in most["problems"]:
         top = max(x["bars"].values(), default=1)
         out["problems"].append({
-            "text": x["text"], "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "n": f"{x['n']:,}", "last": _iso(x["last"]),
+            "text": devices.in_text(x["text"], ask.devices), "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "n": f"{x['n']:,}", "last": _iso(x["last"]),
             "ago": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(x["last"])), "new": st["first"] <= a - 86400 and x["first"] >= a, "url": ask.url(hash_="activity", **{**NO_PICK, "p": x["id"]}),
             "bars": [{**_place(i, len(slots)), "y": SPARK - h, "h": h} for i, t in enumerate(slots) if (c := x["bars"].get(t)) for h in [round(max(2, (SPARK - 2) * c / top), 1)]]})
     out["total"], out["once"] = most["problems_total"], most["once"]
@@ -153,11 +159,11 @@ def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
     if behind is not None:
         title = "Devices that looked it up" if ask.want.name else "Addresses it came from" if ask.want.port else "Addresses in these lines"
         out["lists"] = [{"title": title, "note": f"From the {behind['of']:,} newest lines." if behind["of"] else None,
-                         "rows": _ranked([{"text": r, "more": "", "n": c, "url": pick(dev=r, name=ask.want.name) if ask.want.name else None} for r, c in behind["rows"]])}]
+                         "rows": _ranked([{**_device(ask, r), "n": c, "url": pick(dev=r, name=ask.want.name) if ask.want.name else None} for r, c in behind["rows"]])}]
     else:
         out["lists"] = [
             {"title": "Blocked from outside, by port", "rows": _ranked([{"text": p, "more": f"from {who:,} address{'es' if who != 1 else ''}" if who else "", "n": c, "url": pick(port=p)} for p, c, who in most["ports"]])},
-            {"title": "DNS lookups, by device and name", "rows": _ranked([{"text": name or "the root", "more": dev, "n": c, "url": pick(dev=dev, name=name) if name else None} for dev, name, c in most["lookups"]])}]
+            {"title": "DNS lookups, by device and name", "rows": _ranked([{"text": name or "the root", "more": devices.in_text(dev, ask.devices), "n": c, "url": pick(dev=dev, name=name) if name else None} for dev, name, c in most["lookups"]])}]
         if "app" not in ask.pick:
             out["lists"].append({"title": "Lines, by program", "rows": _ranked([{"text": app or "No program name", "more": ask.names.get(src, src), "n": c, "url": pick(app=app or None, src=src) if app else None}
                                                                                 for src, app, c in most["apps"]])})

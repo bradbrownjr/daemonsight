@@ -74,13 +74,13 @@
   {% if w.blocked %}
   <div class="table-responsive"><table class="table card-table">
     <thead><tr><th>Device</th><th>Blocked address</th><th>Port</th><th class="text-end">Tries</th><th>Last</th></tr></thead>
-    <tbody>{% for x in w.blocked %}<tr><td class="font-monospace" data-label="Device">{{ x.device }}</td><td class="font-monospace" data-label="Blocked address">{{ x.dest }}</td><td data-label="Port">{{ x.ports or '–' }}</td><td class="text-end" data-label="Tries">{{ x.tries }}</td><td data-label="Last">{{ x.seen }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for x in w.blocked %}<tr><td data-label="Device">{% if x.name %}<strong>{{ x.name }}</strong><div class="font-monospace small text-secondary">{{ x.device }}</div>{% else %}<span class="font-monospace">{{ x.device }}</span>{% endif %}</td><td class="font-monospace" data-label="Blocked address">{{ x.dest }}</td><td data-label="Port">{{ x.ports or '–' }}</td><td class="text-end" data-label="Tries">{{ x.tries }}</td><td data-label="Last">{{ x.seen }}</td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
   {% if w.bursts %}
   <div class="table-responsive"><table class="table card-table">
     <thead><tr><th>Device</th><th>Failed sign-ins on</th><th class="text-end">In ten minutes</th><th>Last</th></tr></thead>
-    <tbody>{% for x in w.bursts %}<tr><td class="font-monospace" data-label="Device">{{ x.device }}</td><td data-label="Failed sign-ins on">{{ x.systems }}</td><td class="text-end" data-label="In ten minutes">{{ x.tries }}</td><td data-label="Last">{{ x.seen }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for x in w.bursts %}<tr><td data-label="Device">{% if x.name %}<strong>{{ x.name }}</strong><div class="font-monospace small text-secondary">{{ x.device }}</div>{% else %}<span class="font-monospace">{{ x.device }}</span>{% endif %}</td><td data-label="Failed sign-ins on">{{ x.systems }}</td><td class="text-end" data-label="In ten minutes">{{ x.tries }}</td><td data-label="Last">{{ x.seen }}</td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
 </section>
@@ -104,6 +104,25 @@
 </section>
 {% endif %}
 
+{% macro device_table(rows) %}<div class="table-responsive"><table class="table table-vcenter card-table">
+    <thead><tr><th>Device</th><th>MAC</th><th>Maker</th><th>Known from</th><th class="text-end">DNS lookups, 24 hours</th></tr></thead>
+    <tbody>{% for x in rows %}<tr>
+      <td data-label="Device"><a href="{{ x.url }}">{{ x.name or x.address }}</a>{% if x.name %}<div class="text-secondary small">{{ x.address }}{% if x.note %} · {{ x.note }}{% endif %}</div>{% endif %}</td>
+      <td class="font-monospace small" data-label="MAC">{{ x.mac or '–' }}</td><td data-label="Maker">{{ x.maker or '–' }}</td>
+      <td data-label="Known from">{{ x.via }}{% if x.gone %}<div class="text-secondary small">Last there {{ x.gone }}</div>{% endif %}</td>
+      <td class="text-end" data-label="DNS lookups">{{ x.lookups }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% endmacro %}
+{% if d.rows or d.unread %}
+<section class="card mb-4" id="devices" aria-labelledby="devices-title">
+  <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="devices-title">Devices{{ info_button("devices-info", "Where the names come from") }}</h2>
+    {{ info_panel("devices-info", "Where the names come from", "A name comes from the first of these that has one: a DHCP reservation on OPNsense, UniFi's client list, a DHCP lease, the firewall's ARP table. The firewall's key needs the privileges Services: ISC DHCPv4: Leases and Diagnostics: ARP Table. A device that is gone is remembered for 30 days. A device sets its own name unless you reserved its address, so a name is not proof of what it is. Choose a device to see the lines with its address.") }}
+    <div class="card-actions text-secondary">{{ d.rows|length }}</div></div>
+  {% if d.unread %}<div class="card-body"><strong>The number of DNS lookups can't be read.</strong></div>{% endif %}
+  {{ device_table(d.rows[:10]) }}
+  {% if d.rows|length > 10 %}<details class="border-top"><summary class="card-body py-2">The other {{ d.rows|length - 10 }}</summary>{{ device_table(d.rows[10:]) }}</details>{% endif %}
+</section>
+{% endif %}
+
 <section class="card mb-4" id="dns" aria-labelledby="dns-title">
   <div class="card-header"><h2 class="card-title d-flex align-items-center gap-1" id="dns-title">Known-bad lookups{{ info_button("dns-info", "How lookups are checked") }}</h2>
     {{ info_panel("dns-info", "How lookups are checked", "The hub compares the names your devices look up with two public lists: HaGeZi's Threat Intelligence Feeds and a list of mining pools from Sigma. The comparison runs on the hub, and no lookup is sent anywhere. When a list changes, the last 30 days are checked again. Each match is a High finding on the firewall.") }}</div>
@@ -117,7 +136,7 @@
   {% if dns.hits %}
   <div class="table-responsive"><table class="table card-table">
     <thead><tr><th>Device</th><th>Listed domain</th><th>List</th><th class="text-end">Lookups</th><th>Last</th></tr></thead>
-    <tbody>{% for h in dns.hits %}<tr><td class="font-monospace" data-label="Device">{{ h.client }}</td><td class="font-monospace" data-label="Listed domain">{{ h.domain }}</td><td data-label="List">{{ h.list }}</td><td class="text-end" data-label="Lookups">{{ h.count }}</td><td data-label="Last">{{ h.seen }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for h in dns.hits %}<tr><td data-label="Device">{% if h.name %}<strong>{{ h.name }}</strong><div class="font-monospace small text-secondary">{{ h.client }}</div>{% else %}<span class="font-monospace">{{ h.client }}</span>{% endif %}</td><td class="font-monospace" data-label="Listed domain">{{ h.domain }}</td><td data-label="List">{{ h.list }}</td><td class="text-end" data-label="Lookups">{{ h.count }}</td><td data-label="Last">{{ h.seen }}</td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
 </section>

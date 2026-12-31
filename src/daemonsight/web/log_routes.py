@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from ..config import Config
 from ..logs import senders
+from ..remote import devices
 from ..remote import store as remote_store
 from . import log_charts, log_views
 
@@ -25,9 +26,11 @@ def add_log_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fl
         require_login(request)
         now = time.time()
         st, found, drawn = await _find(request, now, True, True)
+        there = devices.known(conn)
         return render(request, "logs.html", {
             "page": "logs", "v": {"host": None, "no_filter": True}, "r": found, "g": drawn, "new_senders": log_views.new_senders(app, cfg, conn),
-            "senders": log_views.sender_rows(cfg, conn, st, now), "s": log_views.summary(cfg, st), "dns": await asyncio.to_thread(log_views.dns, cfg), "w": log_views.watch(cfg, conn, st),
+            "senders": log_views.sender_rows(cfg, conn, st, now), "s": log_views.summary(cfg, st), "dns": await asyncio.to_thread(log_views.dns, cfg, there), "w": log_views.watch(cfg, conn, st, there),
+            "d": await asyncio.to_thread(log_views.device_card, cfg, there, now),
             "ignored": [{"address": a, "seen": log_views._views().fmt_ago(t, now)} for a, t in sorted(senders.load(conn)["ignored"].items())],
             "PERIODS": log_views.PERIODS, "LEVELS": log_views.LEVELS, "KINDS": log_views.KINDS})
 

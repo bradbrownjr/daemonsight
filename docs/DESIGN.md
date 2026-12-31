@@ -2084,6 +2084,8 @@ matched by a pattern of the same file.
 | `opnsense_rules` | Firewall: Rules [new] | `/api/firewall/filter/search_rule` | `api/firewall/filter/*` | Rules: interface, action, source, destination, port, description | 5 min |
 | `opnsense_nat` | Firewall: NAT: Destination NAT | `/api/firewall/d_nat/search_rule` | `api/firewall/d_nat/*` | Port forwards: interface, protocol, ports, target (alias resolved) | 5 min |
 | `opnsense_caddy` | Services: Caddy | `/api/caddy/reverse_proxy/get`, `/api/caddy/service/status` | `api/caddy/*` | Sites, handlers, upstreams, access lists | 5 min |
+| `opnsense_leases` | Services: ISC DHCPv4: Leases | `/api/dhcpv4/leases/search_lease` | `api/dhcpv4/leases/*` | Devices: address, MAC, name, description, maker, and if it is a reservation | 5 min |
+| `opnsense_arp` | Diagnostics: ARP Table | `/api/diagnostics/interface/get_arp` | `api/diagnostics/interface/get_arp*` | Devices: address, MAC, name, maker | 5 min |
 
 The cadence is `interval` (30 to 3600 s, default 60) or five minutes if that is
 longer, as for Unraid.
@@ -2685,6 +2687,7 @@ console serves it at `https://<console>/proxy/network/integration`. Lists are pa
 | `unifi_devices` | `/v1/sites/{siteId}/devices` (name, model, state, firmware, `firmwareUpdatable`, `supported`, features), `/v1/pending-devices`, and for a device that is not online `/devices/{deviceId}/statistics/latest` (`lastHeartbeatAt`; at most 20 a poll) | the interval |
 | `unifi_wifi` | `/v1/sites/{siteId}/wifi/broadcasts` (name, enabled, security type, bands, hotspot type) | 5 minutes, or the interval if longer |
 | `unifi_console` | outside the Integration API: `/api/system` (only `hardware.shortname`) and `/proxy/network/api/s/{site}/stat/sysinfo` (only `console_display_version`); a refusal of either is not a refused key | 5 minutes, or the interval if longer |
+| `unifi_clients` | `/v1/sites/{siteId}/clients`: address, MAC, name and type of each connected client | 5 minutes, or the interval if longer |
 | `unifi_gateway` | only when a site has a device with the `gateway` feature: `/firewall/zones` and `/firewall/policies` | 5 minutes, or the interval if longer |
 
 The whitelist is these path patterns and nothing else, each compared as a whole string with its query. A detail path,
@@ -3743,6 +3746,35 @@ The charts are drawn on the server as SVG and need no library. Without scripts
 the bars are still links. They refresh once a minute, and wait while somebody
 points at them, types in the search or has paused the page.
 
+### Names of devices
+
+A log line has an address. Which device that is, the network's own equipment
+knows: the DHCP leases and the ARP table of an OPNsense firewall, and UniFi's
+client list. `remote/devices.py` puts them together. The names stand beside the
+addresses in the lines put into words, in the lists under the charts, in the
+findings about a device, and on the Devices card of the Logs page. A raw line
+stays as it came.
+
+- **Which name wins.** A host or system on this hub, then a DHCP reservation
+  (the owner typed it), UniFi's name (it tells apart devices that all call
+  themselves the same), a DHCP lease, the ARP table. A client UniFi has no name
+  for is listed with its MAC, which is no name.
+- **What is kept.** Address, MAC, name, description and maker, for private
+  addresses only: the ARP table also has the provider's equipment. A device
+  that is gone is kept for 30 days. All of it goes with the system it came from
+  when that is removed.
+- **A name is not proof.** A device chooses what it calls itself. A finding
+  keeps the address in its title, and an acceptance is tied to the address.
+- **DHCP servers.** Only ISC DHCP's leases are read (the os-isc-dhcp plugin).
+  Dnsmasq's and Kea's are not yet. The ARP table and UniFi work with any DHCP
+  server.
+
+Sources: `LeasesController::searchLeaseAction` in
+github.com/opnsense/plugins (`net/isc-dhcp`), `InterfaceController::getArpAction`
+in github.com/opnsense/core, and the schemas "Client overview", "Wired client
+overview" and "Wireless client overview" in UniFi's OpenAPI document, all read
+2026-12-30. The replies were checked against a real firewall and controller.
+
 ### What was stopped
 
 Once a minute `logs/traffic.py` reads the lines added since its last pass, from
@@ -3946,15 +3978,41 @@ work under the current CSP and on phones.
   database whose licence allows bundling or download (DB-IP's free tier is
   one to check). Lower priority.
 
+## Findings and events over time
+
+The History page (`web/history.py`) is drawn from the `findings` and `events`
+tables as they are. It needs no totals of its own: 90,000 events take about a
+third of a second.
+
+- **Open findings** at the end of each day, a row for each severity. The rows
+  share one scale. A stack in four colours failed the check for colour
+  blindness, and only the lowest part of a stack can be compared from day to
+  day. A finding counts with the severity it had last: earlier ones are not
+  kept. Accepted findings count and are named beside the total.
+- **Findings that keep coming back** opened three times or more in the period.
+  The same rule with the same title on one host is one thing, and times that
+  overlap are one time: three handlers of one site go down together. Waiting
+  updates and Docker's build cache are left out (`ROUTINE`), because they come
+  and go when a system is looked after.
+- **Events:** bans, restarts, new open ports, and systems that did not answer.
+  A ban event can stand for several addresses, and those are counted.
+- **Drill-down.** A bar leads to what opened, cleared or happened then. A
+  finding leads to each time it was open, by day and by hour of the day, and
+  from there to the log lines around it when the hub has them.
+- **Days are the hub's**, from midnight to midnight on its clock, so one can
+  have 23 or 25 hours. Over 92 days a bar is a week that ends today.
+- When the retention settings drop older rows, the page says from which day on
+  the numbers are too low.
+
 ## History charts and drill-down (planned)
 
-The Logs page has its charts (see "Charts of the logs"). Next, in this order:
+The Logs page has its charts (see "Charts of the logs"), and the History page
+those of findings and events (see "Findings and events over time"). Next, in
+this order:
 
-1. **Findings and events:** open findings over time by severity, restarts and
-   bans per day, each linked to the list behind it.
-2. **CPU, memory, disk and network** for each host, with averages kept longer
+1. **CPU, memory, disk and network** for each host, with averages kept longer
    than the raw points.
-3. **What was using it,** below. This needs new collectors.
+2. **What was using it,** below. This needs new collectors.
 
 Phase 4 charts for CPU, memory, disk and traffic, where clicking a point
 shows what was using it at that moment.

@@ -24,7 +24,8 @@ Secrets in replies. The Wi-Fi list (`GET /v1/sites/{siteId}/wifi/broadcasts`) ca
 network; the detail operation for one network (`.../wifi/broadcasts/{wifiBroadcastId}`) carries `passphrase` and
 `presharedKeys` (schemas `IntegrationWifiWpa2PersonalSecurityConfigurationDetailDto` and the other `...DetailDto`s). The
 whitelist below never allows a detail path, and the parsers copy named fields only, so a `passphrase` that did arrive is
-dropped. Client lists would carry names, MACs and addresses of people's devices: only their count is read (`limit=0`).
+dropped. The client list has the names, MACs and addresses of people's devices. Those three and the type are kept, to name the
+addresses in the logs (remote/devices.py); when a client connected and through which device are not.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ import asyncio
 import re
 from dataclasses import dataclass, field
 
+from . import devices as names
 from .client import Net, RemoteError, Rest, scrub
 from .unraid import epoch, num, text
 
@@ -54,7 +56,7 @@ TEMPLATES = {
     "pending": rf"{_P}/v1/pending-devices{_PAGE}",
     "devices": rf"{_P}/v1/sites/{_UUID}/devices{_PAGE}",
     "stats": rf"{_P}/v1/sites/{_UUID}/devices/{_UUID}/statistics/latest",
-    "clients": rf"{_P}/v1/sites/{_UUID}/clients\?offset=0&limit=0",
+    "clients": rf"{_P}/v1/sites/{_UUID}/clients{_PAGE}",
     "wifi": rf"{_P}/v1/sites/{_UUID}/wifi/broadcasts{_PAGE}",
     "zones": rf"{_P}/v1/sites/{_UUID}/firewall/zones{_PAGE}",
     "policies": rf"{_P}/v1/sites/{_UUID}/firewall/policies{_PAGE}",
@@ -65,7 +67,7 @@ PATTERNS = tuple(re.compile(p) for p in TEMPLATES.values())
 # The same, written the way the docs and the source panels show them.
 SHOWN = {
     "info": "/v1/info", "sites": "/v1/sites", "pending": "/v1/pending-devices", "devices": "/v1/sites/{siteId}/devices",
-    "stats": "/v1/sites/{siteId}/devices/{deviceId}/statistics/latest", "clients": "/v1/sites/{siteId}/clients (count only: limit=0)",
+    "stats": "/v1/sites/{siteId}/devices/{deviceId}/statistics/latest", "clients": "/v1/sites/{siteId}/clients",
     "wifi": "/v1/sites/{siteId}/wifi/broadcasts", "zones": "/v1/sites/{siteId}/firewall/zones",
     "policies": "/v1/sites/{siteId}/firewall/policies",
     "system": "/api/system", "sysinfo": "/proxy/network/api/s/{site}/stat/sysinfo",
@@ -107,6 +109,7 @@ SOURCES: dict[str, Source] = {s.name: s for s in (
     Source("unifi_wifi", "Wi-Fi networks", SLOW, "UniFi Network, Settings, WiFi", ("wifi",)),
     Source("unifi_gateway", "Gateway firewall", SLOW, "UniFi Network, Settings, Policy Table (zone-based firewall)",
            ("zones", "policies"), optional=True),
+    Source("unifi_clients", "Clients", SLOW, "UniFi Network, Client Devices", ("clients",), optional=True),
     Source("unifi_console", "UniFi OS", SLOW, "UniFi OS, the version is under Settings, Control Plane", ("system", "sysinfo"), optional=True),
 )}
 SNAPSHOT_PREFIX = "unifi_"
@@ -145,6 +148,10 @@ def p_site(site: str, what: str, offset: int = 0) -> str:
 
 def p_clients(site: str) -> str:
     return f"{PREFIX}/v1/sites/{_id(site)}/clients?offset=0&limit=0"
+
+
+def p_client_list(site: str, offset: int = 0) -> str:
+    return f"{PREFIX}/v1/sites/{_id(site)}/clients?offset={int(offset)}&limit={PAGE}"
 
 
 def p_stats(site: str, device: str) -> str:
@@ -245,6 +252,13 @@ def parse_policies(rows: list[dict]) -> list[dict]:
     return out[:ROWS_MAX]
 
 
+def parse_client(r: dict) -> dict | None:
+    """One connected client. VPN and Teleport clients have no MAC (schema "Client overview" and its four kinds)."""
+    ip = names.private(r.get("ipAddress"))
+    return {"ip": ip, "mac": names.mac(r.get("macAddress")), "name": names.name(r.get("name")), "note": "", "maker": "", "fixed": False,
+            "type": text(r.get("type"), 20).upper()} if ip else None
+
+
 def has_gateway(devices: dict | None) -> bool:
     return any("gateway" in d.get("features", []) for d in (devices or {}).get("devices", []))
 
@@ -310,6 +324,15 @@ async def read_wifi(rest: Rest, sites: list[dict]) -> dict:
         for r in await _pages(rest, lambda off, sid=s["id"]: p_site(sid, "wifi", off)):
             nets.append(parse_wifi(r, s["id"]))
     return {"networks": nets[:ROWS_MAX], "sites": {s["id"]: s["name"] for s in sites}}
+
+
+async def read_clients(rest: Rest, sites: list[dict], prev: dict | None, now: float) -> dict:
+    out: dict[str, dict] = {}
+    for s in sites:
+        for r in await _pages(rest, lambda off, sid=s["id"]: p_client_list(sid, off)):
+            if (c := parse_client(r)) is not None:
+                out.setdefault(c["ip"], c)
+    return names.remember(prev, {"devices": list(out.values())}, now)
 
 
 async def read_gateway(rest: Rest, sites: list[dict], devices: dict | None) -> dict:
@@ -388,6 +411,8 @@ async def read_all(rest: Rest, snaps: dict, now: float, interval: int) -> dict[s
     old_dev = prev("unifi_devices")
     await run("unifi_devices", lambda: read_devices(rest, sites, old_dev.data if old_dev else None, now))
     await run("unifi_wifi", lambda: read_wifi(rest, sites))
+    old_clients = prev("unifi_clients")
+    await run("unifi_clients", lambda: read_clients(rest, sites, old_clients.data if old_clients else None, now))
     fresh = results.get("unifi_devices")
     dev_data = fresh[2] if fresh and fresh[0] else (old_dev.data if old_dev else None)
     await run("unifi_gateway", lambda: read_gateway(rest, sites, dev_data))
