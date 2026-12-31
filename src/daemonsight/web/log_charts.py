@@ -97,10 +97,17 @@ def _help(ask: Ask, app: str | None, text: str, detail: str | None) -> dict:
     return got or {"what": None, "steps": [], "search": guide.search(app, text, ask.hide)}
 
 
-def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
+def _mark(ask: Ask, key: str, hidden: set[str], back: str) -> dict:
+    """What the button of a problem says and where it leads back to."""
+    was = ask.resolved.get(key)
+    return {"id": key, "back": back, "state": "open" if not was else "resolved" if key in hidden else "back",
+            "at": _iso(was["marked_at"]) if was else None, "text": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(was["marked_at"])) if was else None}
+
+
+def charts(cfg: Config, ask: Ask, more: bool = False, only_resolved: bool = False) -> dict:
     v, st = _views(), counts.state(cfg)
     out = {"chips": _chips(ask), "charts": [], "problems": [], "lists": [], "note": [], "waiting": False, "every": 60,
-           "live": ask.at is None and not ask.win and not ask.view and not ask.before, "self": ask.url("/logs/charts", all="1" if more else None)}
+           "live": ask.at is None and not ask.win and not ask.view and not ask.before, "self": ask.url("/logs/charts", all="1" if more else None, resolved="1" if only_resolved else None), "only_resolved": only_resolved, "mark": None}
     out["help"] = _help(ask, ask.chosen["app"], ask.chosen["text"], ask.chosen["detail"]) if ask.chosen else None
     if st["error"]:
         out["note"].append(f"The last count was not complete: {st['error']}.")
@@ -122,7 +129,9 @@ def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
     try:
         had: dict = {}
         got = counts.bars(cfg, ask.want, ask.step, ask.offset, ask.now, had)
-        most = counts.lists(cfg, chosen, step, ask.offset, ask.now, ALL if more else SHOWN, had)
+        newest = {k: r["newest"] for k, r in ask.resolved.items()}
+        hidden = counts.quiet(cfg, newest)
+        most = counts.lists(cfg, chosen, step, ask.offset, ask.now, ALL if more or only_resolved else SHOWN, had, newest, only_resolved)
         behind = counts.who(cfg, chosen, ask.now) if ask.want.problem or ask.want.port or ask.want.name else None
     except sqlite3.Error as exc:
         out["note"].append(f"The counts can't be read: {exc}.")
@@ -148,16 +157,21 @@ def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
     out["table"] = [{"from": _iso(t), "utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t)), "n": f"{x:,}", "bad": f"{y:,}"} for t, x, y in zip(ask.slots, n, bad) if x]
     out["pattern"] = ask.url(hash_="activity", win="WINDOW", until=None)
 
+    here = ask.url(hash_="problems", all="1" if more else None, resolved="1" if only_resolved else None)
+    if ask.chosen:
+        out["mark"] = _mark(ask, ask.chosen["id"], hidden, ask.url(hash_="problems", **NO_PICK))
     slots = counts.steps(a, b, step, ask.offset)
     for x in most["problems"]:
         top = max(x["bars"].values(), default=1)
         out["problems"].append({
             "text": devices.in_text(x["text"], ask.devices), "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "help": _help(ask, x["app"], x["text"], x["detail"]), "n": f"{x['n']:,}", "last": _iso(x["last"]),
-            "ago": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(x["last"])), "new": st["first"] <= a - 86400 and x["first"] >= a, "url": ask.url(hash_="activity", **{**NO_PICK, "p": x["id"]}),
+            "ago": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(x["last"])), "new": st["first"] <= a - 86400 and x["first"] >= a, "mark": _mark(ask, x["id"], hidden, here), "url": ask.url(hash_="activity", **{**NO_PICK, "p": x["id"]}),
             "bars": [{**_place(i, len(slots)), "y": SPARK - h, "h": h} for i, t in enumerate(slots) if (c := x["bars"].get(t)) for h in [round(max(2, (SPARK - 2) * c / top), 1)]]})
     out["total"], out["once"] = most["problems_total"], most["once"]
-    out["more"] = ask.url(hash_="problems", all="1") if most["problems_total"] > len(out["problems"]) and not more else None
-    out["cut"] = more and most["problems_total"] > ALL
+    out["more"] = ask.url(hash_="problems", all="1") if most["problems_total"] > len(out["problems"]) and not more and not only_resolved else None
+    out["cut"] = (more or only_resolved) and most["problems_total"] > ALL
+    out["resolved"] = {"n": most["resolved"], "url": ask.url(hash_="problems", resolved="1")} if most["resolved"] else None
+    out["unresolved"] = ask.url(hash_="problems") if only_resolved else None
     out["show_problems"] = behind is None
 
     def pick(**kw):

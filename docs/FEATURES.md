@@ -305,6 +305,8 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   with steps and a link to the source, such as why a site answers 502. A message
   without an explanation gets a web search with your names and addresses left
   out. Findings have steps or the command that fixes them.
+- **Mark resolved.** A log problem you fixed leaves the list until it happens
+  again. Then it is back on top, marked Back.
 - **Devices by name.** The names, MACs and makers of the devices on your network
   come from OPNsense's DHCP leases and ARP table and from UniFi. They stand
   beside the addresses in the logs and in findings.

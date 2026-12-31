@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 import time
 from collections import Counter, defaultdict
 from contextlib import closing
@@ -239,8 +240,21 @@ def _save(conn, date: str, at: int, t: Tally, now: float) -> None:
         conn.execute("INSERT OR REPLACE INTO seen VALUES (?,?,NULL)", (date, at))
 
 
-def scan(cfg: Config, now: float, stop=lambda: False) -> None:
-    """Count the lines added since the last pass, the newest day first."""
+_SCANNING = threading.Lock()        # two passes at once would count the same lines twice
+
+
+def scan(cfg: Config, now: float, stop=lambda: False, wait: float = -1) -> bool:
+    """Count the lines added since the last pass, the newest day first. False when another pass was still busy after `wait` seconds."""
+    if not _SCANNING.acquire(timeout=wait):
+        return False
+    try:
+        _scan(cfg, now, stop)
+    finally:
+        _SCANNING.release()
+    return True
+
+
+def _scan(cfg: Config, now: float, stop) -> None:
     with closing(_ready(_path(cfg))) as conn:
         errors = []
         for date in store._days(cfg.logs_dir):
@@ -380,6 +394,27 @@ def problem_named(cfg: Config, key: str) -> dict | None:
         return None
 
 
+def quiet(cfg: Config, resolved: dict[str, float]) -> set[str]:
+    """Of the problems marked as resolved (id -> the newest line then), those that did not happen again."""
+    if not resolved:
+        return set()
+    with closing(store._reader(_path(cfg))) as conn:
+        last = {r["id"]: r["last"] for r in conn.execute(f"SELECT id,last FROM problem_name WHERE id IN ({','.join('?' for _ in resolved)})", (*resolved,))}
+    return {key for key, newest in resolved.items() if last.get(key, 0) <= newest}
+
+
+def _sorted_out(out: dict, found: list, most: int, resolved: dict[str, float], hidden: set[str], only_hidden: bool) -> list:
+    """The problems to list, of all in this time: not those that are resolved, and first those that came back. One line is
+    enough for those. `found` is in order, the most frequent first."""
+    still = [x for x in found if x["id"] in hidden and x["last"] <= resolved[x["id"]]]
+    gone = {x["id"] for x in still}
+    rest = [x for x in found if x["id"] not in gone]
+    back = [x for x in rest if x["id"] in resolved]
+    many = still if only_hidden else back + [x for x in rest if x["n"] > 1 and x["id"] not in resolved]
+    out.update(problems=many[:most], problems_total=len(many), once=0 if only_hidden else len(rest) - len(many), resolved=len(still))
+    return out["problems"]
+
+
 def _from_lines(cfg: Config, w: Want, step: int, offset: int, had: dict | None = None) -> tuple[Tally, dict]:
     """`had` keeps the answer, so the chart and the lists over the same time read the lines once."""
     if had is not None and (w, step) in had:
@@ -428,10 +463,12 @@ def bars(cfg: Config, w: Want, step: int, offset: int, now: float, had: dict | N
     return {"bars": dict(out), "reached": None, "errors": []}
 
 
-def lists(cfg: Config, w: Want, step: int, offset: int, now: float, most: int = 10, had: dict | None = None) -> dict:
+def lists(cfg: Config, w: Want, step: int, offset: int, now: float, most: int = 10, had: dict | None = None,
+          resolved: dict[str, float] | None = None, only_resolved: bool = False) -> dict:
     """What there was most of in [start, end): problems, programs, ports and lookups. A list that the choices leave nothing
-    to say about is empty."""
-    out = {"problems": [], "problems_total": 0, "once": 0, "apps": [], "ports": [], "lookups": [], "reached": None, "errors": []}
+    to say about is empty. `resolved` are the problems marked so, as for `quiet`."""
+    resolved = resolved or {}
+    out = {"problems": [], "problems_total": 0, "once": 0, "resolved": 0, "apps": [], "ports": [], "lookups": [], "reached": None, "errors": []}
     if w.problem or w.port or w.name:
         return out
     recent, hours = w.start >= now - FINE_FOR, w.start % 3600 == 0 and w.end % 3600 == 0
@@ -446,12 +483,10 @@ def lists(cfg: Config, w: Want, step: int, offset: int, now: float, most: int = 
             x["last"] = max(x["last"], last)
             x["bars"][slot] += n
         found = sorted(by.values(), key=lambda x: (-x["n"], -x["last"]))
-        many = [x for x in found if x["n"] > 1]
-        for x in many[:most]:
+        for x in _sorted_out(out, found, most, resolved, quiet(cfg, resolved), only_resolved):
             source, kind, app, lv, text, detail, first, _last = t.names[x["id"]]
             before = problem_named(cfg, x["id"])        # these lines only say when it was first seen in them
             x.update(source=source, app=app, level=lv, text=text, detail=detail, first=min(first, before["first"]) if before else first, bars=dict(x["bars"]))
-        out.update(problems=many[:most], problems_total=len(many), once=len(found) - len(many))
         apps, ports, looks = Counter(), Counter(), Counter()
         for (_slot, source, _kind, app, _lv), n in t.volume.items():
             apps[source, app] += n
@@ -470,9 +505,7 @@ def lists(cfg: Config, w: Want, step: int, offset: int, now: float, most: int = 
         only = f"AND id IN (SELECT id FROM problem_name WHERE {where})" if where else ""
         found = conn.execute(f"SELECT id,sum(n) AS n,max(last) AS last FROM problem WHERE slot>=? AND slot<? {only} GROUP BY id ORDER BY n DESC,last DESC",
                              (w.start, w.end, *args)).fetchall()
-        many = [dict(r) for r in found if r["n"] > 1]
-        out.update(problems=many[:most], problems_total=len(many), once=len(found) - len(many))
-        shown = {x["id"]: x for x in out["problems"]}
+        shown = {x["id"]: x for x in _sorted_out(out, [dict(r) for r in found], most, resolved, quiet(cfg, resolved), only_resolved)}
         some = ",".join("?" for _ in shown)
         for r in conn.execute(f"SELECT * FROM problem_name WHERE id IN ({some})", (*shown,)):
             shown[r["id"]].update({k: r[k] for k in r.keys() if k != "last"}, bars={})

@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import pytest
 
+from daemonsight import db
 from daemonsight.logs import counts, senders, store
 from daemonsight.web import log_charts
 
@@ -330,3 +331,104 @@ def test_the_charts_need_a_sign_in(cfg, conn):  # noqa: F811
 @pytest.mark.parametrize("most,top", [(0, 1), (1, 1), (3, 4), (7, 8), (9, 10), (11, 20), (36869, 40000), (298, 400), (1_600_000, 2_000_000)])
 def test_the_axis_is_a_round_number(most, top):
     assert log_charts.nice(most) == top and log_charts.short(1_500_000) == "1.5M" and log_charts.short(40000) == "40,000"
+
+
+# --- marked as resolved ---------------------------------------------------------------------------------------------------------
+
+def _problems(c, **q):
+    page = c.get("/logs", params=q).text
+    part = page.split('id="problems"')[1].split("</section>")[0] if 'id="problems"' in page else ""
+    return re.findall(r'<td data-label="Problem"><a href="[^"]*">([^<]*)', part), part
+
+
+def _id(cfg, text):
+    with closing(store._reader(counts._path(cfg))) as conn:
+        return conn.execute("SELECT id FROM problem_name WHERE text LIKE ?", (f"%{text}%",)).fetchone()[0]
+
+
+def _down(cfg, *minutes_ago, host="shop.example.com"):
+    write(cfg, *(line(request(host), ts=NOW - m * 60, pri=11) for m in minutes_ago))
+
+
+def test_a_resolved_problem_is_gone_until_it_happens_again(c, cfg, conn):
+    _down(cfg, 60, 50, 40)
+    _down(cfg, 60, 50, 40, host="wiki.example.com")
+    counts.scan(cfg, NOW)
+    shop, back = _id(cfg, "shop"), "/logs?period=24h#problems"
+    _down(cfg, 30)                                              # not counted yet when the button is pressed
+    r = c.post("/logs/resolved", data={"p": shop, "action": "resolve", "back": back})
+    assert r.status_code == 303 and r.headers["location"] == back
+    counts.scan(cfg, NOW)
+    names, part = _problems(c)
+    assert names == ["wiki.example.com answered 502, Bad Gateway"] and "1 marked resolved." in part and "Mark resolved" in part
+    names, part = _problems(c, resolved="1")
+    assert names == ["shop.example.com answered 502, Bad Gateway"] and "It has not happened since." in part and ">Undo<" in part
+    assert _problems(c, q="shop.example.com")[0] == []          # a search reads the lines themselves
+    assert "It has not happened since." in c.get(f"/logs?p={shop}").text
+    assert "Log problem marked resolved: shop.example.com" in "".join(e["title"] for e in db.recent_events(conn, db.HUB_HOST))
+
+    _down(cfg, 5)                                               # once is enough
+    counts.scan(cfg, NOW)
+    names, part = _problems(c)
+    assert names[0].startswith("shop") and len(names) == 2 and ">Back<" in part and "it happened again" in part and "marked resolved." not in part
+    assert _problems(c, resolved="1")[0] == []
+    c.post("/logs/resolved", data={"p": shop, "action": "resolve", "back": back})
+    assert len(_problems(c)[0]) == 1                            # it can be marked again
+    c.post("/logs/resolved", data={"p": shop, "action": "undo", "back": back})
+    names, part = _problems(c)
+    assert len(names) == 2 and ">Back<" not in part
+
+
+def test_one_new_line_brings_it_back_when_the_old_ones_are_out_of_the_period(c, cfg):
+    _down(cfg, 26 * 60, 27 * 60)
+    _down(cfg, *range(100, 104), host="wiki.example.com")
+    counts.scan(cfg, NOW)
+    c.post("/logs/resolved", data={"p": _id(cfg, "shop"), "action": "resolve"})
+    _down(cfg, 1)
+    counts.scan(cfg, NOW)
+    assert _problems(c, period="1h")[0] == ["shop.example.com answered 502, Bad Gateway"]
+    assert _problems(c, period="24h")[0][0].startswith("shop")      # before the one with more lines
+
+
+def test_a_sender_with_a_slow_clock_cannot_hide_a_problem(c, cfg):
+    _down(cfg, 300, 299)                                        # its clock is almost five hours behind
+    counts.scan(cfg, NOW)
+    c.post("/logs/resolved", data={"p": _id(cfg, "shop"), "action": "resolve"})
+    assert _problems(c)[0] == []
+    _down(cfg, 298)
+    counts.scan(cfg, NOW)
+    assert _problems(c)[0] == ["shop.example.com answered 502, Bad Gateway"]
+
+
+def test_marks_outlive_the_counts(c, cfg):
+    _down(cfg, 60, 50)
+    counts.scan(cfg, NOW)
+    c.post("/logs/resolved", data={"p": _id(cfg, "shop"), "action": "resolve"})
+    for suffix in ("", "-wal", "-shm"):
+        counts._path(cfg).with_name("counts.db" + suffix).unlink(missing_ok=True)
+    counts.scan(cfg, NOW)
+    assert _problems(c)[0] == []
+
+
+def test_who_may_mark_and_what(c, cfg, conn):
+    _down(cfg, 60, 50)
+    counts.scan(cfg, NOW)
+    shop = _id(cfg, "shop")
+    assert c.post("/logs/resolved", data={"p": shop, "action": "resolve"}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert c.post("/logs/resolved", data={"p": shop, "action": "delete"}).status_code == 400
+    for p in ("0" * 12, "x", "' OR 1=1"):
+        assert c.post("/logs/resolved", data={"p": p, "action": "resolve"}).status_code == 303
+    for back in ("https://evil.example", "//evil.example", "/logs\\evil", "/logs?x#a b", "/settings"):
+        assert c.post("/logs/resolved", data={"p": "x", "action": "undo", "back": back}).headers["location"] == "/logs"
+    assert conn.execute("SELECT count(*) FROM log_resolved").fetchone()[0] == 0
+    c.get("/logout")
+    c.cookies.clear()
+    c.post("/logs/resolved", data={"p": shop, "action": "resolve"})
+    assert conn.execute("SELECT count(*) FROM log_resolved").fetchone()[0] == 0
+
+
+def test_two_passes_never_run_at_once(cfg):
+    _down(cfg, 60, 50)
+    with counts._SCANNING:
+        assert counts.scan(cfg, NOW, wait=0.05) is False
+    assert counts.scan(cfg, NOW, wait=0.05) is True

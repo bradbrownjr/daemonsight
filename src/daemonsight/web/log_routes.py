@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sqlite3
 import time
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from ..config import Config
-from ..logs import senders
+from ..logs import counts, senders
 from ..remote import devices
 from ..remote import store as remote_store
 from . import log_charts, log_views
 
+PROBLEMS = re.compile(r"/logs(?:\?[^\s\\#]*)?(?:#[a-z]+)?")
 BACK = re.compile(r"/(?:logs)?|/remotes/[A-Za-z0-9][A-Za-z0-9._-]{0,62}/edit")
 
 
@@ -59,7 +61,7 @@ def add_log_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fl
         if charts:
             async with searching:
                 start = time.monotonic()
-                drawn = await asyncio.to_thread(log_charts.charts, cfg, found.pop("ask"), q.get("all") == "1")
+                drawn = await asyncio.to_thread(log_charts.charts, cfg, found.pop("ask"), q.get("all") == "1", q.get("resolved") == "1")
                 drawn["every"] = max(drawn["every"], round(30 * (time.monotonic() - start)))
         return st, found, drawn
 
@@ -78,6 +80,37 @@ def add_log_routes(app: FastAPI, cfg: Config, conn, *, render, require_login, fl
         """Findings link to pages of the host they are on. The lines are on one page for all."""
         require_login(request)
         return RedirectResponse("/logs", status_code=303)
+
+    @app.post("/logs/resolved")
+    async def resolve(request: Request, p: str = Form(""), action: str = Form(""), back: str = Form("")):
+        """Take a problem off the list until it happens again, or put it back."""
+        require_login(request)
+        if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            return PlainTextResponse("cross-site request refused", status_code=403)
+        to = RedirectResponse(back if PROBLEMS.fullmatch(back) else "/logs", status_code=303)
+        if action not in ("resolve", "undo"):
+            raise HTTPException(400, "unknown action")
+        if action == "resolve":
+            # Count what came in during the last minute first: those lines are older than this click and must not bring it back. The
+            # newest line's own time is what later ones are compared with, so a sender whose clock is behind can't hide one.
+            try:
+                await asyncio.to_thread(counts.scan, cfg, time.time(), wait=5)
+            except sqlite3.Error as exc:
+                log_views.log.warning("Counting before a problem was marked resolved failed: %s", exc)
+        found = await asyncio.to_thread(counts.problem_named, cfg, p) if re.fullmatch(r"[0-9a-f]{12}", p) else None
+        if found is None:
+            flash(request, "That problem is no longer in the logs.", error=True)
+            return to
+        title = devices.in_text(found["text"], devices.known(conn))
+        if action == "resolve":
+            by = str(request.session.get("user") or "admin")
+            conn.execute("INSERT OR REPLACE INTO log_resolved (id,newest,marked_at,marked_by,title) VALUES (?,?,?,?,?)", (p, found["last"], time.time(), by, found["text"]))
+            log_views.event(request, conn, f"Log problem marked resolved: {title}")
+            flash(request, f"Marked resolved: {title}. It is listed again if it happens again.")
+        elif conn.execute("DELETE FROM log_resolved WHERE id=?", (p,)).rowcount:
+            log_views.event(request, conn, f"Log problem no longer marked resolved: {title}")
+            flash(request, f"Listed again: {title}.")
+        return to
 
     @app.post("/logs/senders")
     async def decide(request: Request, action: str = Form(""), address: str = Form(""), system: str = Form(""), back: str = Form("/logs")):
