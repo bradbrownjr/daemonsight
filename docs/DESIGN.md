@@ -3978,6 +3978,23 @@ work under the current CSP and on phones.
   database whose licence allows bundling or download (DB-IP's free tier is
   one to check). Lower priority.
 
+## What it means and what to do
+
+**Problems in the logs** (`logs/guide.py`). Each repeated problem on the Logs page has "What it means": a sentence, steps, and a link
+to the source it was written from. The entries come from the programs' own source and documentation, listed at the top of the file.
+Nothing is written from memory, and an entry names the site, address, port or unit of the line it explains.
+
+- No open database of log messages with explanations and steps was found (looked 2026-12-30). systemd's message catalog covers
+  systemd only and mostly has no steps.
+- **A message without an entry says so** and offers a web search. The search has only plain words: anything with a digit, dot, slash,
+  colon or @ is dropped, as is text in quotes or brackets, and the names of the hub's systems, devices and accounts. The link shows
+  the exact words before anything is sent. The hub itself sends nothing.
+- On one network's logs, 15 entries covered 99.9% of 3,903 problem lines.
+
+**Findings** (`guidance.py`). The rules on a host send no steps, so they are looked up by rule when a finding is shown. That also
+works for a host with an older version. A finding with steps of its own keeps them. A test reads the source for every rule and fails
+when one has no steps and no command. The History page shows the same steps.
+
 ## Findings and events over time
 
 The History page (`web/history.py`) is drawn from the `findings` and `events`

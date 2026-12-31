@@ -7,7 +7,7 @@ import time
 from dataclasses import replace
 
 from ..config import Config
-from ..logs import counts
+from ..logs import counts, guide
 from ..remote import devices
 from .log_views import BAR_SECONDS, BARS, LEVELS, Ask, _iso, _views
 
@@ -91,10 +91,17 @@ def _chips(ask: Ask) -> list[dict]:
     return out
 
 
+def _help(ask: Ask, app: str | None, text: str, detail: str | None) -> dict:
+    """What the guide says about a problem, or a web search for it when it says nothing."""
+    got = guide.find(app, text, detail, ask.devices)
+    return got or {"what": None, "steps": [], "search": guide.search(app, text, ask.hide)}
+
+
 def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
     v, st = _views(), counts.state(cfg)
     out = {"chips": _chips(ask), "charts": [], "problems": [], "lists": [], "note": [], "waiting": False, "every": 60,
            "live": ask.at is None and not ask.win and not ask.view and not ask.before, "self": ask.url("/logs/charts", all="1" if more else None)}
+    out["help"] = _help(ask, ask.chosen["app"], ask.chosen["text"], ask.chosen["detail"]) if ask.chosen else None
     if st["error"]:
         out["note"].append(f"The last count was not complete: {st['error']}.")
     elif st["checked"] and ask.now - st["checked"] > 600:
@@ -145,7 +152,7 @@ def charts(cfg: Config, ask: Ask, more: bool = False) -> dict:
     for x in most["problems"]:
         top = max(x["bars"].values(), default=1)
         out["problems"].append({
-            "text": devices.in_text(x["text"], ask.devices), "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "n": f"{x['n']:,}", "last": _iso(x["last"]),
+            "text": devices.in_text(x["text"], ask.devices), "detail": x["detail"], "who": ask.names.get(x["source"], x["source"]), "app": x["app"], "help": _help(ask, x["app"], x["text"], x["detail"]), "n": f"{x['n']:,}", "last": _iso(x["last"]),
             "ago": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(x["last"])), "new": st["first"] <= a - 86400 and x["first"] >= a, "url": ask.url(hash_="activity", **{**NO_PICK, "p": x["id"]}),
             "bars": [{**_place(i, len(slots)), "y": SPARK - h, "h": h} for i, t in enumerate(slots) if (c := x["bars"].get(t)) for h in [round(max(2, (SPARK - 2) * c / top), 1)]]})
     out["total"], out["once"] = most["problems_total"], most["once"]

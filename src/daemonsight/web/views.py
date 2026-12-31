@@ -8,7 +8,7 @@ import time
 from urllib.parse import quote, urlsplit
 from dataclasses import replace
 
-from .. import banhealth, db, distro, findings as rules, home, homeban, hub, outside as outside_mod, settings, shodan as shodan_mod
+from .. import banhealth, db, distro, findings as rules, guidance, home, homeban, hub, outside as outside_mod, settings, shodan as shodan_mod
 from ..collector.sources import crowdsec as crowdsec_source
 from ..collector.sources.caddy import is_local
 from .. import cve as _cve  # noqa: F401 (package)
@@ -278,6 +278,8 @@ def finding_item(r: dict) -> dict:
             "label": label, "badge": cls, "since": fmt_ago(r["first_seen"]),
             "src": prov.finding(r["rule"], r["link"]), "accepted": None, "changed_note": None,
             "status": status_info("unexpected")}
+    if not item["howto"]:
+        item["howto"] = guidance.steps(r["rule"], r["key"], r["title"])
     item["entry"] = entry.layout(item["detail"], item["howto"], item["deadline_days"], r["first_seen"])
     item["entry"]["title"] = entry.title(item["title"], item["entry"]["due"])
     if acc:

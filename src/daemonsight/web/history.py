@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from statistics import median
 from urllib.parse import urlencode
 
-from .. import db, settings
+from .. import db, guidance, settings
 from ..config import Config
 from .log_charts import nice, short
 from .log_views import _iso
@@ -252,7 +252,7 @@ def _finding(conn, ask: Ask, log_url) -> dict | None:
     one = conn.execute("SELECT host,rule,key FROM findings WHERE id=?", (ask.f,)).fetchone()
     if one is None:
         return None
-    rows = [dict(r) for r in conn.execute("SELECT id,host,rule,key,severity,title,detail,link,first_seen,resolved_at FROM findings WHERE host=? AND rule=?", (one["host"], one["rule"]))]
+    rows = [dict(r) for r in conn.execute("SELECT id,host,rule,key,severity,title,detail,link,fix,howto,deadline_days,first_seen,resolved_at FROM findings WHERE host=? AND rule=?", (one["host"], one["rule"]))]
     (_h, _r, title), g = next((k, g) for k, g in together(rows).items() if any(f["id"] == ask.f for f in g))
     newest = max(g, key=lambda f: f["first_seen"])
     every = merge([(f["first_seen"], f["resolved_at"]) for f in g])
@@ -262,7 +262,8 @@ def _finding(conn, ask: Ask, log_url) -> dict | None:
     long = [(b or ask.now) - a for a, b in spans]
     chosen = [s for s in spans if ask.scope[0] <= s[0] < ask.scope[1]]
     now_open = next((f for f in g if f["resolved_at"] is None), None)
-    return {**_row(ask, newest), "title": title, "detail": _views().entry.layout(newest["detail"]), "times": len(spans), "usually": lasted(median(long)) if long else None,
+    how = [x.strip() for x in (newest["howto"] or "").split("\n") if x.strip()] or guidance.steps(newest["rule"], newest["key"], newest["title"])
+    return {**_row(ask, newest), "title": title, "entry": _views().entry.layout(newest["detail"], how, newest["deadline_days"] if now_open else None, newest["first_seen"]), "fix": newest["fix"] if now_open else None, "times": len(spans), "usually": lasted(median(long)) if long else None,
             "sum": lasted(sum(long)), "before": len(every) - len(spans), "now": f"/h/{newest['host']}/#{_views().rules.anchor('finding', now_open['rule'], now_open['key'])}" if now_open else None,
             "chart": chart(ask, "By day" if ask.step == 1 else "By week", [per[i] for i in range(len(ask.slots))], ("time", "times"), hash_="finding") if spans else None,
             "hours": [{"x": f"{(h + .06) * 100 / 24:.3f}%", "w": f"{88 / 24:.3f}%", "y": 64 - y, "h": y, "text": f"{h:02}:00 to {(h + 1) % 24:02}:00: {hours[h]}"}

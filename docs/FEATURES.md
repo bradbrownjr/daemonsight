@@ -297,6 +297,10 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   back, and bans, restarts, new ports and systems that did not answer. Choose a
   bar to see what happened that day, or a finding to see each time it was open
   and the log lines around it.
+- **What it means, and what to do.** Repeated problems in the logs are explained
+  with steps and a link to the source, such as why a site answers 502. A message
+  without an explanation gets a web search with your names and addresses left
+  out. Findings have steps or the command that fixes them.
 - **Devices by name.** The names, MACs and makers of the devices on your network
   come from OPNsense's DHCP leases and ARP table and from UniFi. They stand
   beside the addresses in the logs and in findings.

@@ -10,9 +10,9 @@ from contextlib import closing
 from dataclasses import replace
 from urllib.parse import urlencode
 
-from .. import db, hub
+from .. import access, db, hub
 from ..config import Config
-from ..logs import counts, explain, journal, senders, store, threats, traffic
+from ..logs import counts, explain, guide, journal, senders, store, threats, traffic
 from ..remote import devices
 
 log = logging.getLogger("daemonsight.logs")
@@ -208,6 +208,7 @@ class Ask:
 
     def __init__(self, cfg: Config, conn, st: dict, q: dict, now: float):
         self.now, self.names, self.devices = now, senders.names(conn, st["sources"]), devices.known(conn)
+        self.hide = guide.private_words([*self.names, *self.names.values(), *(x for d in self.devices.values() for x in (d["name"], d["note"])), *_people(conn)])
         self.period = q.get("period") if q.get("period") in PERIODS else "24h"
         self.level = q.get("level") if q.get("level") in LEVELS else ""
         self.kind = q.get("kind") if q.get("kind") in KINDS else ""
@@ -358,6 +359,15 @@ def dns(cfg: Config, there: dict) -> dict:
 
 def _called(there: dict, address: str) -> str:
     return (there.get(address) or {}).get("name") or ""
+
+
+def _people(conn) -> list[str]:
+    """The account names on the hosts, which a web search must not contain."""
+    out = []
+    for r in conn.execute("SELECT id FROM hosts WHERE kind IS NULL"):
+        snap = db.get_snapshot(conn, r["id"], access.SOURCE)
+        out += [a["user"] for a in ((snap.data or {}).get("accounts") or []) if isinstance(a, dict) and isinstance(a.get("user"), str)] if snap else []
+    return out
 
 
 def device_card(cfg: Config, there: dict, now: float) -> dict:
