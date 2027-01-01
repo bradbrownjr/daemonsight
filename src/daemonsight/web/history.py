@@ -46,7 +46,7 @@ TOGETHER = {
     "opnsense.rule_no_descr": "Firewall rules without a description", "opnsense.service_stopped": "Stopped firewall services", "cve.package": "Packages with CVEs",
     "github.alert": "Vulnerable packages on GitHub", "svc.failed": "Failed services", "ctr.down": "Containers that are down", "pkg.auto_uncovered": "Packages automatic updates leave out",
     "traffic.listed": "Devices that tried a listed address", "traffic.signins": "Devices that failed to sign in", "access.new_key": "New SSH keys", "access.unused_key": "Unused SSH keys",
-    "log.unrotated": "Logs that nothing rotates", "sys.disk": "Nearly full disks", "unifi.device_offline": "UniFi devices that are offline",
+    "crypto.aging": "Encryption to replace", "crypto.site_ca": "Sites Chrome will stop trusting", "log.unrotated": "Logs that nothing rotates", "sys.disk": "Nearly full disks", "unifi.device_offline": "UniFi devices that are offline",
 }
 
 

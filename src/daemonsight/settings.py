@@ -86,6 +86,9 @@ GROUPS = {
             "intro": "Downloads the Debian security tracker, FIRST's EPSS scores, CISA's KEV list and CISA's SSVC ratings (from the "
                      "CVE Services record of each matched CVE), matches each host's packages against them, and sets each "
                      "finding's deadline by CISA BOD 26-04.", "note": ""},
+    "encryption": {"title": "Encryption", "hub_only": True,
+                   "intro": "Compares the encryption your systems use with the dates NIST sets for replacing it: SSH, Caddy sites, WireGuard and Tailscale. "
+                            "Once a week the hub asks NIST for its dates.", "note": ""},
     "notify": {"title": "Notifications", "hub_only": True,
                "intro": "Sends alerts and digests to Ntfy, Slack, Discord or email when findings change. Add the channels "
                         "below; each one chooses what it receives and when.",
@@ -121,7 +124,7 @@ GROUPS = {
 # Every group is on exactly one tab (tests/test_settings_tabs.py).
 TABS = (
     ("general", "General", ("retention", "backup")),
-    ("security", "Security checks", ("home", "cve", "outside")),
+    ("security", "Security checks", ("home", "cve", "encryption", "outside")),
     ("systems", "Systems", ("remote",)),
     ("notifications", "Notifications", ("notify",)),
     ("ai", "AI", ("ai",)),
@@ -191,6 +194,8 @@ FIELDS: tuple[Field, ...] = (
           "say) to that host. Private addresses are refused."),
     Field("outside.refresh_hours", "Check every", "outside", "float",
           "Hours between checks of each address. InternetDB updates about weekly; Shodan crawls the internet at least weekly.", 1, 720, unit="hours"),
+    Field("encryption.enabled", "Enabled", "encryption", "bool",
+          "Off asks NIST nothing and closes any crypto.* finding at the next pass."),
     Field("cve.enabled", "Enabled", "cve", "bool",
           "Download the feeds and match packages. Off makes no downloads and closes any cve.* finding at the "
           "next pass."),

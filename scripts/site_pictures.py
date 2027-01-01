@@ -148,6 +148,21 @@ def chat_net():
     return providers.Net(httpx.MockTransport(answer))
 
 
+def seed_encryption(conn, cfg, now: float) -> None:
+    """What web-01 uses, with one of each state. Key exchange and Tailscale are new, the rest is what most hosts have."""
+    from daemonsight import db, encryption
+
+    def site(name, *keys, hybrid=True):
+        return {"name": name, "keys": list(keys), "public": True, "hybrid": hybrid, "error": None}
+    db.put_snapshot(conn, "web-01", "encryption", now - 600, True, None, {
+        "available": True,
+        "ssh": {"installed": True, "error": None, "kex": ["mlkem768x25519-sha256", "curve25519-sha256"], "hostkeys": [{"type": "ssh-rsa", "bits": 3072}, {"type": "ssh-ed25519", "bits": None}], "accepts_dsa": False},
+        "web": {"server": True, "sites": [site("old.example.com", "RSA 2048", "P-256"), site("photos.example.com", "P-256", "P-384"), site("shop.example.com", "P-384", "P-384")], "skipped": 0, "error": None},
+        "wireguard": {"installed": True, "peers": [{"iface": "wg0", "peer": "a", "psk": False}], "error": None},
+        "tailscale": {"installed": True, "version": "1.106.6", "state": "Running", "error": None}})
+    encryption.check(conn, cfg, "web-01", now)
+
+
 def seed(conn, data_dir, now: float) -> None:
     seed_usage(conn, now)
     seed_history(conn, now)
@@ -183,6 +198,7 @@ PICTURES = (
     ("sign-ins", "/logs?kind=signin", "#lines", None, 560, 800),
     ("busiest", "/logs", "#busiest", None, 900, 900),
     ("suspicious", "/logs", "#stopped", None, 700, 900),
+    ("encryption", "/h/web-01/access", "#encryption", None, 900, 1300),
     ("steps", "/h/web-01/", "#findings .list-group-item", "#findings .list-group-item details.ds-howto summary", 900, 900),
     ("accept", "/h/web-01/", "#findings .list-group-item", "#findings .list-group-item details.ds-accept summary", 900, 900),
     ("usage-all", "/usage", "#charts", None, 900, 1000),

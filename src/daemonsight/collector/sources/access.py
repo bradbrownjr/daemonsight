@@ -183,6 +183,16 @@ def _option_names(options: str) -> set[str]:
     return {o.split("=", 1)[0].strip().lower() for o in re.sub(r'"(?:\\"|[^"])*"', "", options).split(",")}
 
 
+def rsa_bits(blob: bytes) -> int | None:
+    """The size of an RSA public key: "ssh-rsa", then the exponent and the modulus, each after its length (RFC 4253, 6.6)."""
+    at, parts = 0, []
+    while len(parts) < 3 and at + 4 <= len(blob):
+        size = struct.unpack(">I", blob[at:at + 4])[0]
+        parts.append(blob[at + 4:at + 4 + size])
+        at += 4 + size
+    return int.from_bytes(parts[2], "big").bit_length() or None if len(parts) == 3 else None
+
+
 def parse_key(line: str) -> dict | None:
     """One line of an authorized_keys file; None when it holds no key sshd would accept."""
     fields = _fields(line.strip())
@@ -203,7 +213,7 @@ def parse_key(line: str) -> dict | None:
     limits = [text for text, on in (("signs keys", "cert-authority" in names), ("runs one command", "command" in names),
                                     ("only from set addresses", "from" in names), ("restricted", "restrict" in names),
                                     ("expires", "expiry-time" in names)) if on]
-    return {"fp": "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("="), "type": clean(kind, 60),
+    return {"bits": rsa_bits(blob) if kind == "ssh-rsa" else None, "fp": "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("="), "type": clean(kind, 60),
             "label": clean(" ".join(fields[2:])), "limits": limits}
 
 

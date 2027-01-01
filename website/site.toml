@@ -12,7 +12,7 @@ pages = ["/start/", "/start/install-the-hub/", "/start/add-a-system/", "/start/s
 
 [[nav]]
 title = "Everyday use"
-pages = ["/use/", "/use/logs/", "/use/findings/", "/use/ask-ai/", "/use/usage/", "/use/history/", "/use/alerts/"]
+pages = ["/use/", "/use/logs/", "/use/findings/", "/use/ask-ai/", "/use/usage/", "/use/encryption/", "/use/history/", "/use/alerts/"]
 
 [[nav]]
 title = "Connect your systems"

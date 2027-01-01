@@ -72,6 +72,7 @@ class KeyIn(_M):
     account: User
     fp: Annotated[str, Field(pattern=FP.pattern)]
     type: Line
+    bits: int | None = None             # of an RSA key
     label: Line = ""
     limits: list[Line] = Field(default_factory=list, max_length=10)
     file: Line

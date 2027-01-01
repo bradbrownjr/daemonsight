@@ -487,6 +487,7 @@ def build_hub(workdir: Path):
     logs = seed_logs(cfg, conn)
     site_pictures.seed(conn, cfg.data_dir, NOW)
     site_pictures.seed_answer(conn, cfg, NOW)
+    site_pictures.seed_encryption(conn, cfg, NOW)
     alert = site_pictures.alert_email(conn, NOW)
     conn.close()
     webapp.full_version = lambda: "0.1.0"

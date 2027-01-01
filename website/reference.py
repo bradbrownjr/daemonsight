@@ -24,6 +24,7 @@ SENT = {
     "packages": ("Updates", "Waiting updates, whether a restart is needed, and how automatic updates are set"),
     "inventory": ("Packages", "Name and version of every installed package. On Fedora, the waiting security advisories instead"),
     "access": ("Who can sign in", "SSH settings, the fingerprint and comment of each key and when it was last used, and which accounts can become root. Never a key, a password or its hash"),
+    "encryption": ("Encryption", "Which algorithms SSH and each Caddy site use, whether each WireGuard peer has a preshared key, and Tailscale's version. Never a private or preshared key"),
     "logs": ("Sizes of log files", "Name, size and date of large log files. Not what is in them"),
     "journal": ("The systemd journal", "Every line, but only after you turn it on for that host"),
 }
@@ -33,6 +34,7 @@ ASKS = (
     ("Debian, Ubuntu and Alpine", ("security-tracker.debian.org", "security-metadata.canonical.com", "secdb.alpinelinux.org"), "Daily", "Nothing about you. The file is the same for everyone; for Ubuntu and Alpine its name holds the release you run"),
     ("FIRST and CISA", ("epss.empiricalsecurity.com", "www.cisa.gov"), "Daily", "Nothing about you"),
     ("The CVE program", ("cveawg.mitre.org",), "For each CVE that matches a package of yours", "The number of the CVE"),
+    ("NIST", ("csrc.nist.gov",), "Weekly", "Nothing about you. It fetches the dates by which encryption is to be replaced"),
     ("NVD", ("services.nvd.nist.gov",), "While a UniFi system is added", "A search for Ubiquiti's CVEs, the same for everyone"),
     ("OPNsense and FreeBSD", ("codeload.github.com", "www.freebsd.org", "api.github.com"), "While an OPNsense firewall is added", "The number of a public advisory"),
     ("Unraid", ("releases.unraid.net",), "Daily, while an Unraid server is added", "Nothing about you"),

@@ -705,6 +705,13 @@ host needs a VPN or an open inbound port for DaemonSight. The design is in
   built from a CVE id that matched a strict pattern. A bad feed can give wrong findings but can't run anything.
 - **Refusals are logged** as `Refused upload from <address>: <reason>`.
   The fail2ban filter counts only bad tokens.
+- **NIST's dates for encryption.** Once a week the hub asks `csrc.nist.gov` for one JSON file, `/csrc/media/Projects/crypto-transitions/data/crypto-status.json`,
+  with the User-Agent `DaemonSight/<version>` and nothing about your systems. It is data only, capped at 2 MB, and a redirect may only stay on that host over HTTPS. A file
+  that doesn't answer every question DaemonSight has is refused, and the dates in force stay. Settings, Security checks, Encryption (`[encryption] enabled = false`) turns it off.
+- **Trying your own sites.** To see which encryption a site uses, a host connects to its own Caddy, and the hub connects to each OPNsense firewall on port 443. They
+  finish one TLS handshake and begin another, and send no request. The site's name is asked for there, but never decides where to connect.
+- **WireGuard's preshared keys.** To tell whether a peer has one, the collector runs `wg show all preshared-keys`, which prints them. It keeps yes or no. The keys aren't
+  stored, logged or sent.
 - **Looking up your home address.** With a host name under Home address, the hub asks `cloudflare-dns.com`, or `dns.google` if that
   fails, for it every ten minutes over HTTPS with the certificate checked. Only the name is sent, with a generic
   `User-Agent: DaemonSight/<version>`. A server name of an Ntfy channel that hosts may use is looked up the same way. Answers are capped

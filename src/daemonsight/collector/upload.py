@@ -166,7 +166,7 @@ def _finding_payload(f) -> dict:
 
 
 # Sources an older hub doesn't know: it would refuse the whole upload over one, so they wait until its reply lists them ("takes").
-ASK_FIRST = ("access", "logs", "programs")
+ASK_FIRST = ("access", "logs", "programs", "encryption")
 
 
 def _takes(conn) -> list[str]:

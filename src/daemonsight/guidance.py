@@ -56,6 +56,8 @@ STEPS: dict[str, tuple[str, ...] | Callable[[str, str], tuple[str, ...]]] = {
                                    f"If it was a one-off job and doesn't matter any more: sudo systemctl reset-failed {key}"),
     "ctr.down": _container,
     "sys.disk": _disk,
+    "crypto.unread": lambda key, _t: ((_HUB_LOG,) if key == "check" else ("Read the reason in this finding, and see the Encryption card for what could be read",
+                                      "For a site that gives no certificate: open it in a browser. If it is no longer used, take it out of Caddy", f"For the rest, read the collector's log: {_LOG}")),
     "sys.memory": ("See what uses the most: ps aux --sort=-rss | head", "If one program keeps growing, restart it and look for an update that fixes it",
                    "If everything is as it should be, add memory or move a service to another machine"),
     "expose.docker_bypass": lambda key, _t: ("If it's meant to be public, accept this finding", f"If not, publish it for this machine only, as 127.0.0.1:{key.split('/')[0]}:PORT, and recreate the container",

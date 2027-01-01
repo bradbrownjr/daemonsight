@@ -1,0 +1,30 @@
+{% from "_macros.html" import src_button, src_panel with context %}
+{% set e = v.encryption %}
+{{ src_panel("src-encryption", e.src) }}
+<section class="card mt-4" id="encryption" aria-labelledby="encryption-title" data-section{% if not e.rows %} data-empty{% endif %}>
+  <div class="card-header">
+    <h2 class="card-title" id="encryption-title">Encryption</h2>{{ src_button("src-encryption", "Encryption") }}
+    {% if e.rows %}<div class="card-actions text-secondary"><span class="ds-shown"></span>{{ e.left ~ ' to replace' if e.left else 'Nothing to replace' }}</div>{% endif %}
+  </div>
+  {% if e.rows %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table" data-table="encryption">
+      <thead><tr><th data-sort="text">What</th><th data-sort="text">Uses</th><th data-sort="text">State</th></tr></thead>
+      <tbody>
+        {% for r in e.rows %}
+        <tr data-row>
+          <td data-label="What" class="text-break"><strong>{{ r.what }}</strong>{% if r.what != r.part %} <span class="text-secondary">{{ r.part }}</span>{% endif %}</td>
+          <td data-label="Uses" class="text-break">{{ r.uses or '—' }}{% if r.more %}<div class="text-secondary small">{{ r.more }}</div>{% endif %}</td>
+          <td data-label="State"><span class="badge {{ r.badge }}">{{ r.label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-body text-secondary ds-nomatch">Nothing matches the filter.</div>
+  {% else %}
+  <div class="card-body text-secondary">{{ e.empty }}</div>
+  {% endif %}
+  {% for n in e.notes %}<div class="card-body py-2 text-secondary border-top">{{ n }}</div>{% endfor %}
+  {% if e.rows %}<div class="card-body py-2 text-secondary small border-top">Dates from <a href="{{ e.page }}" rel="noreferrer" target="_blank">NIST</a>{% if e.published %}, file of {{ e.published }}{% endif %}. They say when NIST stops approving an algorithm, not that anyone got in.</div>{% endif %}
+</section>

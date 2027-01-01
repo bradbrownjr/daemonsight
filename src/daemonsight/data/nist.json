@@ -1,0 +1,789 @@
+{
+ "source": "https://csrc.nist.gov/csrc/media/Projects/crypto-transitions/data/crypto-status.json",
+ "page": "https://csrc.nist.gov/projects/crypto-transitions/timelines",
+ "published": "2026-12-29",
+ "records": [
+  {
+   "id": "ffdh",
+   "status": [
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "p_bits": {
+       "gte": 2048
+      },
+      "domain_parameters": [
+       "safe-prime"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "p_bits": {
+       "gte": 2048
+      },
+      "domain_parameters": [
+       "safe-prime"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "p_bits": {
+       "gte": 2048
+      },
+      "domain_parameters": [
+       "FIPS 186-type"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "disallowed"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "p_bits": {
+       "gte": 2048
+      },
+      "domain_parameters": [
+       "FIPS 186-type"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "legacy-use"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "p_bits": {
+       "lt": 2048
+      }
+     },
+     "timeline": [
+      {
+       "status": "disallowed"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "p_bits": {
+       "lt": 2048
+      }
+     },
+     "timeline": [
+      {
+       "status": "legacy-use"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ecdh",
+   "status": [
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "curve": [
+       "P-192",
+       "K-163",
+       "B-163"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "disallowed"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "curve": [
+       "P-192",
+       "K-163",
+       "B-163"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "legacy-use"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "curve": [
+       "P-224",
+       "P-256"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "curve": [
+       "P-224",
+       "P-256"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "curve": [
+       "K-233",
+       "B-233",
+       "K-283",
+       "B-283"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "curve": [
+       "K-233",
+       "B-233",
+       "K-283",
+       "B-283"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "curve": [
+       "P-384",
+       "P-521"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "curve": [
+       "P-384",
+       "P-521"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-initiate"
+     ],
+     "parameters": {
+      "curve": [
+       "K-409",
+       "K-571",
+       "B-409",
+       "B-571"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "ke-recompute"
+     ],
+     "parameters": {
+      "curve": [
+       "K-409",
+       "K-571",
+       "B-409",
+       "B-571"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dsa",
+   "status": [
+    {
+     "uses": [
+      "sign"
+     ],
+     "timeline": [
+      {
+       "status": "disallowed"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "timeline": [
+      {
+       "status": "legacy-use"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ecdsa",
+   "status": [
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "P-192",
+       "K-163",
+       "B-163"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "disallowed"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "P-192",
+       "K-163",
+       "B-163"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "legacy-use"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "P-224",
+       "P-256"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "P-224",
+       "P-256"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "K-233",
+       "B-233",
+       "K-283",
+       "B-283"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "K-233",
+       "B-233",
+       "K-283",
+       "B-283"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "P-384",
+       "P-521"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "P-384",
+       "P-521"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "K-409",
+       "K-571",
+       "B-409",
+       "B-571"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "K-409",
+       "K-571",
+       "B-409",
+       "B-571"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "eddsa",
+   "status": [
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "edwards25519"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "edwards25519"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "deprecated",
+       "until": "2027-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2028-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "curve": [
+       "edwards448"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "curve": [
+       "edwards448"
+      ]
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rsassa-pss",
+   "status": [
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "modulus_bits": {
+       "gte": 2048
+      }
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "disallowed",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "modulus_bits": {
+       "gte": 2048
+      }
+     },
+     "timeline": [
+      {
+       "status": "acceptable",
+       "until": "2028-12-31"
+      },
+      {
+       "status": "deprecated",
+       "from": "2029-01-01",
+       "until": "2032-12-31"
+      },
+      {
+       "status": "legacy-use",
+       "from": "2033-01-01"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "sign"
+     ],
+     "parameters": {
+      "modulus_bits": {
+       "lt": 2048
+      }
+     },
+     "timeline": [
+      {
+       "status": "disallowed"
+      }
+     ]
+    },
+    {
+     "uses": [
+      "verify"
+     ],
+     "parameters": {
+      "modulus_bits": {
+       "lt": 2048
+      }
+     },
+     "timeline": [
+      {
+       "status": "legacy-use"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

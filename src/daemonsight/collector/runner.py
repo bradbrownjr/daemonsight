@@ -8,7 +8,7 @@ import logging
 import signal
 import time
 
-from .. import access, banhealth, db, findings, homeban, hostchecks
+from .. import access, banhealth, db, encryption, findings, homeban, hostchecks
 from ..config import Config
 from . import cutoff
 from .sources import Source, SourceUnavailable
@@ -17,6 +17,7 @@ from .sources.caddy import CaddySource
 from .sources.crowdsec import CrowdsecSource
 from .sources.docker import DockerSource
 from .sources.docker_images import DockerImagesSource
+from .sources.encryption import EncryptionSource
 from .sources.fail2ban import Fail2banSource
 from .sources.firewall import FirewallSource
 from .sources.inventory import InventorySource
@@ -46,6 +47,7 @@ def build_sources(cfg: Config) -> list[Source]:
         AccessSource(c.interval_firewall),
         LogsSource(),
         ProgramsSource(c.interval_system),
+        EncryptionSource(caddy_admin=c.caddy_admin),
     ]
     if cfg.upload.url:
         # The hub matches installed packages against CVE data; a host that
@@ -219,7 +221,8 @@ class Collector:
         current = findings.evaluate(snaps, self.cfg, ctx) + homeban.rule(snaps, self.cfg, {"home": homeban.load(self.conn), "now": ts}) \
             + banhealth.rule(snaps, self.cfg, {"now": ts})
         if not self.cfg.upload.url:          # a host that uploads leaves these to its hub, which remembers and knows the keys' names
-            current += access.evaluate(self.conn, self.cfg, self.host, ts) + hostchecks.evaluate(self.conn, self.cfg, self.host)[0]
+            current += access.evaluate(self.conn, self.cfg, self.host, ts) + hostchecks.evaluate(self.conn, self.cfg, self.host)[0] \
+                + encryption.evaluate(self.conn, self.cfg, self.host, ts)
         for change, f in db.reconcile_findings(self.conn, self.host, ts, current):
             if change == "opened":
                 db.add_event(self.conn, self.host, ts, "home_ban" if f.rule == homeban.RULE else "finding_opened", f.title,

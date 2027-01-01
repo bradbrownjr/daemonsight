@@ -42,3 +42,13 @@ def _bundled_priority_table(monkeypatch):
     newer table (tests/test_priority_fetch.py) does not change what the next one rates with, whatever order they run in."""
     from daemonsight.cve import priority
     monkeypatch.setattr(priority, "_current", None)
+
+
+@pytest.fixture(autouse=True)
+def _no_encryption_loop(monkeypatch):
+    """Tests don't ask NIST or connect to sites: the hub's background job does nothing. tests/test_encryption.py runs its pass by hand."""
+    from daemonsight import encryption
+
+    async def nothing(*_args, **_kwargs):
+        return None
+    monkeypatch.setattr(encryption, "loop", nothing)
