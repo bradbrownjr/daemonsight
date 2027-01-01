@@ -4008,6 +4008,32 @@ work under the current CSP and on phones.
   database whose licence allows bundling or download (DB-IP's free tier is
   one to check). Lower priority.
 
+## Encryption check: the systems it leaves out (planned)
+
+The [encryption check](#encryption-and-nists-dates-built) covers hosts with the collector and an OPNsense firewall's Caddy sites and
+tunnels. Three parts to add. Parts 1 and 2 were tried on real systems on 2027-01-01, without signing in; part 3 wasn't.
+
+1. **SSH servers of OPNsense, Unraid and UniFi devices.** A server lists its key exchanges and host key types in SSH_MSG_KEXINIT, before
+   anyone signs in (RFC 4253, 7.1), so the hub needs no account there.
+   - One connection a day. It may leave a line in that system's log.
+   - The port: a field in OPNsense's connection settings, 22 by default. Unraid's API has `vars { useSsh portssh }` in its schema (not
+     queried yet). UniFi devices: port 22 at the address the controller reports, private addresses only.
+   - The list gives "RSA" without a size, so a key under 2048 bits wouldn't be seen. Say so in the card.
+   - OPNsense's card says its SSH server isn't checked; that line goes.
+2. **Admin pages of OPNsense, Unraid and UniFi**, at the address the hub already connects to. `tlsprobe.probe` works on all three as it is.
+   Unraid and UniFi get the Encryption card.
+3. **Web servers other than Caddy on a host:** nginx, Apache, HAProxy, Traefik, lighttpd, and containers published on 443 or 8443. The
+   collector knows which program listens on a port.
+   - Names come from the `server_name` and `ServerName` lines of nginx's and Apache's files. Don't run `nginx -T`: it also opens the
+     files the configuration refers to (nginx.org, "Command-line parameters").
+   - For the others, only the default certificate.
+   - Test against temporary servers.
+
+**Findings:** what only the vendor can change is shown in the card without a finding. Open: whether an Unraid user can change the key
+exchange of its web page.
+
+**Still left out after this:** wildcard sites, and web servers in containers on Unraid.
+
 ## What it means and what to do
 
 **Problems in the logs** (`logs/guide.py`). Each repeated problem on the Logs page has "What it means": a sentence, steps, and a link
