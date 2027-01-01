@@ -184,6 +184,12 @@ class NotifyConfig:
 
 
 @dataclass
+class EncryptionConfig:
+    """On the hub: hold each system's encryption against the dates NIST sets (encryption.py), and ask NIST for them once a week."""
+    enabled: bool = True
+
+
+@dataclass
 class AiConfig:
     """On the hub: ask an AI about a log problem or finding, when somebody presses the button. Off by default. The API keys are not
     here: they are saved on the Settings page, in files under <data_dir>/ai/."""
@@ -254,6 +260,7 @@ class Config:
     remote: RemoteConfig = field(default_factory=RemoteConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     ai: AiConfig = field(default_factory=AiConfig)
+    encryption: EncryptionConfig = field(default_factory=EncryptionConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
     backup: BackupConfig = field(default_factory=BackupConfig)
     # Web UIs to link from each source's panel, e.g. {caddy = "https://...",

@@ -99,6 +99,8 @@
   {% endif %}
   <div class="card-body text-secondary ds-nomatch">No accounts match the filter.</div>
 </section>
+
+{% include "partials/encryption.html" %}
 {% else %}
 <div class="card"><div class="card-body text-secondary">No data yet.</div></div>
 {% endif %}

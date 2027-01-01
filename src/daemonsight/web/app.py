@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from ..ai import keys as ai_keys, providers as ai_providers
-from .. import access, config as config_mod, db, full_version, home, hostchecks, hub, settings, shodan, usage
+from .. import access, config as config_mod, db, encryption, full_version, home, hostchecks, hub, settings, shodan, usage
 from ..config import Config
 from ..logs import JOURNAL_TYPE, journal
 from ..remote.client import Net
@@ -49,7 +49,7 @@ def _safe_next(value: str | None) -> str:
 
 
 def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | None = None,
-               cve_client=None, remote_net: Net | None = None, outside_client=None, home_client=None, ai_net=None) -> FastAPI:
+               cve_client=None, remote_net: Net | None = None, outside_client=None, home_client=None, ai_net=None, nist_client=None) -> FastAPI:
     if secret is None:
         secret = Path(cfg.web.secret_file).read_text().strip()
     if len(secret) < 32:
@@ -89,6 +89,7 @@ def create_app(cfg: Config, *, secret: str | None = None, config_file: Path | No
             tasks.append(asyncio.create_task(cve_run.loop(cfg, hub_conn, cve_client)))
             tasks.append(asyncio.create_task(outside_chore.loop(cfg, hub_conn, outside_client)))
             tasks.append(asyncio.create_task(home.loop(cfg, hub_conn, home_client)))
+            tasks.append(asyncio.create_task(encryption.loop(cfg, hub_conn, nist_client)))
             tasks.append(asyncio.create_task(remote_poll.loop(cfg, hub_conn, net)))
             tasks.append(asyncio.create_task(notify_engine.loop(cfg, hub_conn, net)))
         try:
@@ -827,10 +828,12 @@ def add_ingest(app: FastAPI, cfg: Config, conn) -> None:
             return JSONResponse({"last_seq": row["last_seq"]}, status_code=409)
         target = hub.store(conn, row, up, time.time(), client)
         sent = {s.source for s in up.snapshots}
-        if sent & {access.SOURCE, *hostchecks.SOURCES}:
+        if sent & {access.SOURCE, encryption.SOURCE, *hostchecks.SOURCES}:
             host_cfg = views.host_config(conn, settings.effective(cfg, conn), row["id"])
             if access.SOURCE in sent:
                 access.check(conn, host_cfg, row["id"], time.time())
+            if sent & {access.SOURCE, encryption.SOURCE}:          # the keys that sign in come with the access data
+                encryption.check(conn, host_cfg, row["id"], time.time())
             if sent & set(hostchecks.SOURCES):
                 hostchecks.check(conn, host_cfg, row["id"], time.time())
         reply = {"last_seq": up.seq, "takes": list(hub.TAKES)}

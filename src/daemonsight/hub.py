@@ -32,16 +32,17 @@ log = logging.getLogger("daemonsight.hub")
 # opnsense.* and unifi.* (what the hub reads from an Unraid server, an OPNsense
 # firewall or a UniFi controller), docker.* (an Unraid server's Docker reader), crowdsec.* (bans on a firewall's CrowdSec) and outside.*
 # (what Shodan's InternetDB says the internet sees). access.* (SSH keys, SSH settings and root rights, access.py) needs the hub's memory.
+# crypto.* is encryption.py's: it holds what a system uses against NIST's dates.
 # The last four are hostchecks.py's: one needs the forwards of the firewalls, and only the hub's own findings carry steps.
-HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "dns.", "logs.", "traffic.", "access.",
+HUB_RULES = ("host.", "cve.", "remote.", "unraid.", "opnsense.", "unifi.", "outside.", "docker.", "crowdsec.", "github.", "home.", "dns.", "logs.", "traffic.", "access.", "crypto.",
              "expose.root_service", "expose.forward_hides", "pkg.auto_uncovered", "log.")
 # The package list is not a snapshot source: see InventoryIn. Nor is the container images' package lists: see DockerImagesIn.
 INVENTORY = "inventory"
 DOCKER_IMAGES = "docker_images"
-SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec", "access", "logs", "programs")
+SOURCES = ("system", "systemd", "ports", "docker", "caddy", "fail2ban", "firewall", "packages", "crowdsec", "access", "logs", "programs", "encryption")
 # Sources added since the hub began naming what it takes: a collector sends one only to a hub that lists it in its reply ("takes"),
 # because a hub refuses a whole upload over a source it doesn't know.
-TAKES = ("access", "logs", "programs")
+TAKES = ("access", "logs", "programs", "encryption")
 SILENT_AFTER_INTERVALS = 3
 SKEW_SECONDS = 300
 
@@ -60,6 +61,7 @@ SOURCE_SHAPE: dict[str, dict[str, type]] = {
     "access": {"ssh": dict, "accounts": list, "keys": list, "roots": list},
     "logs": {"files": list},
     "programs": {"slots": list},
+    "encryption": {"ssh": dict, "web": dict, "wireguard": dict, "tailscale": dict},
 }
 TEXT_LISTS = {("crowdsec", "checked")}      # the lists above that hold text (here the home addresses), not objects
 

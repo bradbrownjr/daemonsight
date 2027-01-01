@@ -15,7 +15,7 @@ from .. import db, findings as rules
 from ..config import Config
 from ..cve import match, priority
 from ..remote import crowdsec, opnsense, opnsense_cves, opnsense_rules, roles as roles_mod, store
-from . import provenance as prov
+from . import encryption_views, provenance as prov
 from . import views
 from .views import fmt_ago, fmt_bytes, fmt_duration, level_class, pct_class, status_of
 
@@ -447,7 +447,7 @@ def vpn(conn, cfg: Config) -> dict:
                "src_exit": _src(prov.opnsense_row("Tailscale exit node", "opnsense_tailscale", url), fe, "tsexit"),
                "src_state": _src(prov.opnsense_row("Tailscale state", "opnsense_tailscale", url), fs, "tailscale")}
     return {
-        "host": views._host(cfg, snaps), "instances": insts, "tailscale": tsv,
+        "host": views._host(cfg, snaps), "instances": insts, "tailscale": tsv, "encryption": encryption_views.card(conn, cfg),
         "wg_state": views._source_state(snaps, "opnsense_wireguard"), "ts_state": views._source_state(snaps, "opnsense_tailscale"),
         "src": {"wireguard": prov.opnsense_section("opnsense_wireguard", url, interval), "tailscale": prov.opnsense_section("opnsense_tailscale", url, interval)},
     }

@@ -7,7 +7,7 @@ import time
 from .. import access, db
 from ..config import Config
 from ..cve import exposure
-from . import provenance as prov
+from . import encryption_views, provenance as prov
 from .views import _host, _source_state, fmt_ago, fmt_when
 
 
@@ -68,7 +68,7 @@ def access_page(conn, cfg: Config) -> dict:
     elif state["state"] == "waiting":
         state["reason"] = "No data yet. The collector here may need an update; after that it is read every five minutes."
     out = {"host": _host(cfg, snaps), "state": state, "stale": state["reason"] if a is not None and state["state"] == "error" else None,
-           "ssh": {"rows": [], "note": None}, "keys": [], "roots": [], "sudo_error": None, "key_note": None,
+           "ssh": {"rows": [], "note": None}, "keys": [], "roots": [], "sudo_error": None, "key_note": None, "encryption": encryption_views.card(conn, cfg),
            "src": {k: prov.section(k, cfg) for k in ("access_ssh", "access_keys", "access_root")}}
     if a is None:
         return out

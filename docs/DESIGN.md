@@ -125,6 +125,10 @@ DaemonSight knows when it first appeared and when it cleared.
 | `access.new_root` | An account can do anything as root and couldn't before; or it got some commands with sudo | High; Low for some commands |
 | `access.unused_key` | A key hasn't signed in for 90 days, over at least 90 days of watching | Low |
 | `access.unread` | Part of the above could not be read | Low |
+| `crypto.broken` | SSH still offers DSA, or Diffie-Hellman with a 1024-bit group; or an RSA key under 2048 bits is in use | High |
+| `crypto.site_ca` | A public authority in a site's certificate chain has a P-256 key, which Chrome refuses from March 15, 2027 | High |
+| `crypto.aging` | One per system: everything it uses that NIST disallows from a coming date | Low; Medium in the last 180 days and after the date |
+| `crypto.unread` | Part of a system's encryption could not be read | Low |
 | `home.lookup` | The hub could not look up a home name for an hour | Medium |
 | `home.dns_stale` | A home name has not matched the OPNsense firewall's public address for 30 minutes | Medium |
 | `home.cutoff_channel` | A channel meant for cut-off hosts is served from the home address | Medium |
@@ -269,6 +273,8 @@ the card for its step; with no `fix` it is listed as a decision.
 | `ban.no_bouncer` | Restart the firewall bouncer when its table is gone; list the bouncers when they went quiet | none | Which of the cases, and the quiet bouncers' names. |
 | `access.ssh_password`, `access.ssh_root` | A drop-in file read before the others, then `sshd -t` and a reload | none | Whether the internet can reach it. |
 | `access.new_key`, `access.unused_key` | Open the key file with `sudoedit` | none | The fingerprint. |
+| `crypto.aging` | None (it is a choice per part) | none | Which parts (SSH key exchange, SSH keys, sites, WireGuard, Tailscale), and whether the date is near or past. |
+| `crypto.broken`, `crypto.site_ca` | None | none | The old algorithms; the site. |
 | `access.new_root` | Leave the group, when it came through one | none | The group or rule; for some commands, the commands. |
 | `caddy.admin_tcp` | None | none | The admin address. |
 | `sys.disk` | None | none | Mount point and severity. 86% to 88% is no change; crossing into High is. |
@@ -2547,6 +2553,28 @@ Not covered: sudo rules in LDAP or SSSD, polkit, keys from `AuthorizedKeysComman
 set), SSH servers other than OpenSSH, and commands added to an account that already had some with sudo.
 
 Tested against OpenSSH 10.0 and sudo 1.9.16; `cvtsudoers` 1.9.13 gives the same JSON. Not verified: a live read as root, and Fedora.
+
+### Encryption and NIST's dates (built)
+
+`collector/sources/encryption.py` (reader), `tlsprobe.py` (sites), `nist.py` (dates), `encryption.py` (rules and the hub's job), `web/encryption_views.py` (card).
+
+On 2026-12-30 NIST moved the end of elliptic curves under 384 bits (P-256, Ed25519) to 2027-12-31, and five US agencies named the algorithms to replace
+first ([NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines), [joint statement](https://www.cisa.gov/news-events/news/usg-follow-joint-statement-post-quantum-cryptography)).
+
+- **Dates come from NIST's own file**, once a week. It is trimmed to eight algorithms and accepted only when each question in `nist.ASK` has exactly one
+  answer. A copy comes with DaemonSight. Curve25519 isn't in the file by name; its 253-bit group falls in the range NIST gives for P-256.
+- **Quiet on purpose.** Nearly every system uses Ed25519 or P-256 today, no attack is known, and the replacements are new. So everything with a date
+  is one Low finding per system. What the agencies want fixed immediately is High. So is a site Chrome will refuse, because that has a visible effect.
+- **What counts as enough.** Key exchange: a post-quantum one on offer (ML-KEM or sntrup761 beside the curve; NIST keeps a curve as half of a hybrid). Host
+  keys: an ML-DSA one beside the old. A key that signs in counts by itself. WireGuard: a preshared key. Tailscale: 1.106 or later, which both ends need.
+- **Sites are tried where they run.** A host tries its Caddy sites at its own address. For an OPNsense firewall the hub connects to the firewall's address
+  and only asks for the site's name there. A name from a host or a config never decides where the hub connects. No HTTP request is sent.
+- **Two connections per site.** `openssl s_client` for the chain, and a hand-made TLS 1.3 greeting that offers X25519MLKEM768 alone: a server that has it asks
+  for a key share, one that hasn't sends an alert. Debian 12's OpenSSL 3.0 doesn't know that group.
+- **Not covered.** An OPNsense firewall's preshared keys (its API leaves them out, also whether there is one) and its SSH server; Unraid and UniFi; web servers
+  other than Caddy; wildcard sites; a P-256 root that the server doesn't send; IPsec and OpenVPN. The card says so where it applies.
+
+Tested with OpenSSL 3.0.22 and 3.5.10, and with Caddy on a host and on OPNsense.
 
 ### Checks of what a host reports (built)
 

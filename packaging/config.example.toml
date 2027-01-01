@@ -1,8 +1,8 @@
 # DaemonSight configuration. Every setting is optional; the values shown are
 # the defaults.
 #
-# On a hub, [retention], [backup] (interval_hours, keep), [cve], [outside], [ai] and
-# [remote] can also be changed on the Settings page (account menu, top right).
+# On a hub, [retention], [backup] (interval_hours, keep), [cve], [encryption], [outside],
+# [ai] and [remote] can also be changed on the Settings page (account menu, top right).
 # A value set there wins over this file, applies without a restart, and can be
 # reset to what this file says. This file is never rewritten. Everything else
 # here, and every setting on a host that isn't a hub, is changed only in this
@@ -217,6 +217,11 @@
 # The address people reach this hub at, for links in messages. Blank: filled in from the address you use
 # when you save a channel. The Settings page can change it.
 # hub_url = "https://daemonsight.example.com"
+
+[encryption]
+# Only on the hub. Compares the encryption your systems use (SSH, Caddy sites, WireGuard, Tailscale) with the dates NIST sets for
+# replacing it, and asks NIST for those dates once a week. The Settings page can change it.
+# enabled = true
 
 [ai]
 # Only on the hub. Adds an Ask AI button to log problems and findings. Nothing is sent until somebody presses Send, and the page shows

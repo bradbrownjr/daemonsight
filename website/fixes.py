@@ -93,7 +93,8 @@ PAGES = (
         Finding("CrowdSec's bans can't be read", "ban.unread", "crowdsec-list", "Can't read CrowdSec's bans and bouncers", "DaemonSight couldn't ask CrowdSec for its list, so it can't say whether bans work."))),
     Page("certificates", "Certificate errors", "Someone opened a web page and turned its certificate down.", (
         Line("The certificate has expired", "lighttpd", "(mod_openssl.c.3277) SSL: 1 error:0A000415:SSL routines::ssl/tls alert certificate expired (192.168.1.23)"),
-        Line("The certificate isn't trusted", "lighttpd", "(mod_openssl.c.3277) SSL: 1 error:0A000416:SSL routines::ssl/tls alert certificate unknown (192.168.1.23)"))),
+        Line("The certificate isn't trusted", "lighttpd", "(mod_openssl.c.3277) SSL: 1 error:0A000416:SSL routines::ssl/tls alert certificate unknown (192.168.1.23)"),
+        Finding("A site's encryption can't be read", "crypto.unread", "read", "Can't check all encryption here", "DaemonSight couldn't read which encryption a site, SSH or a VPN uses, so it can't say whether it has to be replaced."))),
     Page("network", "Addresses and devices on your network", "Messages from the DHCP server and from checks that ping your devices.", (
         Line("A reserved address is also given out", "dhcpd", "Dynamic and static leases present for 192.168.1.20."),
         Line("One device has two addresses", "dhcpd", "uid lease 192.168.1.57 for client 00:00:5e:00:53:01 is duplicate on 192.168.1.0/24"),

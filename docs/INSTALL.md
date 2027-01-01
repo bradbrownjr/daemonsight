@@ -159,6 +159,7 @@ restarting:
 | Tab, group | Settings |
 |---|---|
 | Security checks, Outside view | Enabled, source (InternetDB or the Shodan API), extra addresses (`ip` or `ip=hostid`, one per line), check every N hours; and the Shodan API key (save, replace, remove, test; see "Outside checks") |
+| Security checks, Encryption | Enabled |
 | Security checks, CVE checks | Enabled, check every N hours, the EPSS probability that stands in for CISA's Automatable rating |
 | AI | Who answers questions about a log problem or finding (off, Claude, OpenAI, Gemini or Ollama), its model and API key, the Ollama address and settings, and how many questions in 24 hours: see "Ask an AI" |
 | General, Retention | Chart points (hours), Recent changes (days), cleared findings (days); 0 keeps for good |
@@ -635,6 +636,7 @@ tracker. It needs outbound HTTPS, nothing inbound, to:
 | `epss.empiricalsecurity.com` | EPSS scores, from FIRST | 3 MB |
 | `www.cisa.gov` | CISA's Known Exploited Vulnerabilities list | 0.2 MB |
 | `cveawg.mitre.org` | CISA's SSVC rating of each CVE a host or image matches (the CVE Services record), one request per CVE, asked again after 7 days | 5 to 100 KB each |
+| `csrc.nist.gov` | NIST's dates for replacing encryption (Settings, Security checks tab, Encryption), once a week, independently of CVE checks | 0.4 MB |
 | `services.nvd.nist.gov` | The list of Ubiquiti's CVEs, every 6 hours, only while a UniFi system is enabled; `cveawg.mitre.org` then gives each one's record (about 160 the first time) | 0.6 MB for the list |
 | `codeload.github.com` | The OPNsense project's changelog (a tarball of github.com/opnsense/changelog), only while an OPNsense firewall is enabled | 0.6 MB |
 | `www.freebsd.org` | The CVE ids of a FreeBSD security advisory the changelog names (one small file each, asked for once), only for a release a firewall needs | 6 KB each |

@@ -192,6 +192,13 @@ setup see [INSTALL.md](INSTALL.md); for how it protects the hosts it runs on see
   What is there on the first read isn't news.
 - **Unused keys.** A Low finding for a key that hasn't signed in for 90 days.
 
+## Encryption with an end date
+
+- **NIST's dates, held against what you use.** P-256 and Ed25519 are to be replaced by the end of 2027. DaemonSight shows where SSH, Caddy sites, WireGuard and Tailscale
+  use them, in one Low finding per system.
+- **What can't wait.** High when SSH still offers DSA or a 1024-bit group, and when Chrome will refuse a site because of its certificate authority.
+- **Post-quantum key exchange.** You see which sites and SSH servers have it, and which tunnels have no preshared key.
+
 ## Easy to miss
 
 - **Your own services running as root.** High when the internet can reach one, because a flaw in it would hand over the whole host. Programs

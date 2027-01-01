@@ -380,7 +380,7 @@ def test_from_the_collector_to_the_page(seeded, hub_cfg, token, tmp_path):  # no
     db.put_snapshot(conn, "testhost", "packages", now, True, None, packages(skips()))
     run(uploader_for(seeded, hub_app, conn).upload_once())
     h = db.connect_writer(hub_cfg.db_path)
-    assert db.get_snapshot(h, "testhost", "logs") is None and set(upload._takes(conn)) == {"access", "logs", "programs"}
+    assert db.get_snapshot(h, "testhost", "logs") is None and set(upload._takes(conn)) == {"access", "logs", "programs", "encryption"}
     run(uploader_for(seeded, hub_app, conn).upload_once())
     assert db.get_snapshot(h, "testhost", "logs").data["files"] is not None
     assert [r["key"] for r in db.open_findings(h, "testhost") if r["rule"] == "pkg.auto_uncovered"] == ["auto"]

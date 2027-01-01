@@ -35,6 +35,10 @@ SECTION_READ = {
     "access_keys": "The key files each account's AuthorizedKeysFile names. Last use comes from sshd's \"Accepted\" lines in the journal",
     "access_root": "sudo's rules through cvtsudoers, with included files and groups worked out, plus members of the docker group and accounts with user ID 0. "
                    "Rules kept in LDAP or SSSD aren't read",
+    "encryption": "sshd -T and the public half of each host key; for each Caddy site, the certificates it shows and one TLS greeting that offers only a post-quantum key "
+                  "exchange, both on this host itself; wg show, of which only whether a peer has a preshared key is kept; tailscale status. The hub compares it with NIST's dates",
+    "encryption_firewall": "For each Caddy site that is on, the hub asks the firewall itself for its certificates and sends one TLS greeting that offers only a post-quantum key "
+                           "exchange, every six hours. WireGuard and Tailscale come from the OPNsense REST API. The hub compares it with NIST's dates",
     "firewall": "iptables-save and ip6tables-save, and nft -j list ruleset for native nft tables",
     "logs": "The size and dates of the files under /var/log and of Docker's container logs, and logrotate's state file. What a log holds isn't read",
     "packages": "apt-get -s dist-upgrade (a simulation), apt-mark showhold, dpkg-query, /var/run/reboot-required and, if installed, needrestart -b -r l",
@@ -198,7 +202,7 @@ PACKAGES_READ_DNF = ("dnf check-upgrade -C --json (and --security), rpm -q, dnf 
 
 SECTION_TITLE = {
     "system": "System health", "systemd": "systemd services", "ports": "Listening sockets",
-    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "bans": "Bans", "home": "Home address", "access_ssh": "SSH sign-in", "access_keys": "SSH keys", "access_root": "Who can act as root", "firewall": "Firewall", "packages": "Packages",
+    "docker": "Containers", "caddy": "Caddy", "fail2ban": "fail2ban", "bans": "Bans", "home": "Home address", "access_ssh": "SSH sign-in", "access_keys": "SSH keys", "access_root": "Who can act as root", "encryption": "Encryption", "encryption_firewall": "Encryption", "firewall": "Firewall", "packages": "Packages",
     "findings": "Findings", "events": "Recent changes", "cve": "Vulnerabilities",
 }
 
@@ -289,6 +293,15 @@ def section(source: str, cfg: Config, extra: dict | None = None) -> dict:
     elif source == "access_root":
         entries = [cmd("One account's rights", "sudo -l -U root"), cmd("Group members", "getent group sudo wheel docker"),
                    cmd("Every rule", "sudo cvtsudoers -e -f sudoers /etc/sudoers")]
+    elif source in ("encryption", "encryption_firewall"):
+        from .. import encryption, nist
+        site = cmd("Certificates", "openssl s_client -connect example.com:443 -servername example.com -showcerts < /dev/null | grep PKEY")
+        hybrid = cmd("Key exchange", "openssl s_client -connect example.com:443 -servername example.com -groups X25519MLKEM768 < /dev/null | grep -i group")
+        entries = [site, hybrid] if source == "encryption_firewall" else [
+            cmd("SSH", "sudo sshd -T | grep -iE '^(kexalgorithms|hostkey)'"), site, hybrid,
+            cmd("WireGuard", "sudo wg show all preshared-keys | awk '$3 == \"(none)\" {print $1, $2}'"), cmd("Tailscale", "tailscale version")]
+        entries += [{"kind": "url", "label": "NIST's dates", "text": nist.PAGE, "href": nist.PAGE},
+                    {"kind": "url", "label": "Statement", "text": encryption.STATEMENT, "href": encryption.STATEMENT}]
     elif source == "firewall":
         entries = [cmd("IPv4 rules", "sudo iptables-save"), cmd("IPv6 rules", "sudo ip6tables-save"),
                    cmd("nftables", "sudo nft list ruleset")]
@@ -546,7 +559,7 @@ PAGE_NAME = {"/": "Overview", "/exposure": "Exposure", "/routes": "Routes", "/se
 
 RULE_SOURCE = {"unraid": "unraid", "opnsense": "opnsense", "unifi": "unifi", "github": "github", "remote": "remote", "svc": "systemd", "ctr": "docker", "expose": "ports", "route": "caddy", "caddy": "caddy",
                "jail": "fail2ban", "firewall": "firewall", "pkg": "packages", "sys": "system", "os": "system", "collector": "events",
-               "cve": "cve", "outside": "outside", "ban": "home", "home": "home", "access": "access_ssh", "log": "logs"}
+               "cve": "cve", "outside": "outside", "ban": "home", "home": "home", "access": "access_ssh", "log": "logs", "crypto": "encryption"}
 
 
 def os_release() -> dict:
